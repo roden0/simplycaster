@@ -23,7 +23,7 @@ services:
   # HTTPS with an automatic certificate: browsers only record in a secure context.
   # Already have a reverse proxy? Remove this service and publish "127.0.0.1:3000:3000" above.
   caddy:
-    image: caddy:2.11.7-alpine
+    image: caddy:2.11.9-alpine
     restart: unless-stopped
     command: caddy reverse-proxy --from ${DOMAIN:?set DOMAIN in .env} --to simplycaster:3000
     ports:
