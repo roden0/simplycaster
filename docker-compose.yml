@@ -35,7 +35,7 @@ services:
   # Daily, encrypted, deduplicated backup of ./data with restic. By default into ./backups, on this
   # same server; point RESTIC_REPOSITORY at another place (S3, B2, SFTP...) for a real off-site copy.
   backup:
-    image: restic/restic:0.19.1
+    image: restic/restic:0.20.0
     restart: unless-stopped
     env_file: .env # passes the storage credentials restic needs (AWS_*, B2_*...)
     environment:
