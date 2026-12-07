@@ -3,4 +3,8 @@
 /**
  * Space on the disk that holds `DATA_DIR`, in bytes: Tracks and Episodes fill it without warning.
  */
-export type Disk = { free: number, total: number, };
+export type Disk = { 
+/**
+ * What `DATA_DIR` holds: Rooms, Podcasts and Accounts. The rest of the disk is other software.
+ */
+used: number, free: number, total: number, };

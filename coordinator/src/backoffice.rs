@@ -84,9 +84,14 @@ pub async fn list(who: SignedIn, State(state): State<AppState>) -> Result<Json<V
     ))
 }
 
-/// Any Account: free space for the dashboard. Free means available to the Coordinator, not to root.
+/// Any Account: space for the dashboard. Free means available to the Coordinator, not to root.
 pub async fn disk(_: SignedIn, State(state): State<AppState>) -> Result<Json<Disk>, Response> {
-    disk_of(&state.data).map(Json).map_err(|e| {
+    // Walking every Track and Episode is file system work: keep it off the async threads.
+    let data = state.data.clone();
+    let disk = tokio::task::spawn_blocking(move || disk_of(&data))
+        .await
+        .expect("disk_of does not panic");
+    disk.map(Json).map_err(|e| {
         eprintln!("cannot read the disk space of {}: {e}", state.data.display());
         StatusCode::INTERNAL_SERVER_ERROR.into_response()
     })
@@ -96,9 +101,23 @@ fn disk_of(path: &std::path::Path) -> nix::Result<Disk> {
     let fs = nix::sys::statvfs::statvfs(path)?;
     let block = fs.fragment_size() as f64;
     Ok(Disk {
+        used: size_of(path) as f64,
         free: fs.blocks_available() as f64 * block,
         total: fs.blocks() as f64 * block,
     })
+}
+
+/// Bytes of the files under `dir`, without following links. Unreadable entries count as 0.
+fn size_of(dir: &std::path::Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
+    entries
+        .flatten()
+        .map(|e| match e.file_type() {
+            Ok(t) if t.is_dir() => size_of(&e.path()),
+            Ok(t) if t.is_file() => e.metadata().map_or(0, |m| m.len()),
+            _ => 0,
+        })
+        .sum()
 }
 
 /// CU1: a new open Room, with its folder and the Host's Invitation.
@@ -382,6 +401,16 @@ mod tests {
     fn disk_space_is_read() {
         let disk = disk_of(&std::env::temp_dir()).unwrap();
         assert!(disk.total > 0.0 && disk.free <= disk.total);
+    }
+
+    #[test]
+    fn used_space_adds_up_the_files_in_every_folder() {
+        let dir = std::env::temp_dir().join(crate::random_token());
+        std::fs::create_dir_all(dir.join("room/take-1")).unwrap();
+        std::fs::write(dir.join("accounts.json"), [0; 10]).unwrap();
+        std::fs::write(dir.join("room/take-1/track.ogg"), [0; 1000]).unwrap();
+        assert_eq!(size_of(&dir), 1010);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     fn host(id: &str) -> SignedIn {

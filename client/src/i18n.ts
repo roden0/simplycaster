@@ -184,7 +184,8 @@ const en = {
   openRooms: "Open Rooms",
   noOpenRooms: "No open Rooms.",
   disk: "Disk",
-  diskFree: "{free} free of {total}",
+  diskData: "Recordings and podcasts: {used}",
+  diskFree: "{free} free of {total} on the server disk",
   diskUsed: "Disk used",
   diskLow:
     "Little space left: a long Take may not fit. Download and delete closed Rooms to free some.",

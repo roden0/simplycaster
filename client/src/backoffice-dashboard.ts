@@ -59,7 +59,11 @@ async function diskCard(target: HTMLElement) {
   meter.high = disk.total * (1 - LOW_SHARE);
   meter.optimum = 0;
   meter.setAttribute("aria-label", t("diskUsed"));
-  const parts: HTMLElement[] = [el("p", t("diskFree", { free: bytes(disk.free), total: bytes(disk.total) })), meter];
+  const parts: HTMLElement[] = [
+    el("p", t("diskData", { used: bytes(disk.used) })),
+    el("p", t("diskFree", { free: bytes(disk.free), total: bytes(disk.total) })),
+    meter,
+  ];
   if (disk.free < Math.max(disk.total * LOW_SHARE, LOW_BYTES) && disk.free < disk.total) {
     const warn = el("p", t("diskLow"));
     warn.className = "alert";
