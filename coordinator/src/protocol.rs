@@ -341,6 +341,8 @@ pub struct SendEnrolment {
 #[derive(Debug, Serialize, TS)]
 #[ts(export)]
 pub struct Disk {
+    /// What `DATA_DIR` holds: Rooms, Podcasts and Accounts. The rest of the disk is other software.
+    pub used: f64,
     pub free: f64,
     pub total: f64,
 }
