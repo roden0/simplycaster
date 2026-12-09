@@ -320,7 +320,10 @@ function renderHostControls() {
   const record = el("button", t("record"));
   record.className = "record";
   const stop = el("button", t("stop"));
-  record.onclick = () => send({ type: "record" });
+  // Enabling the microphone mid-Take records a late part without the Sync tone: ask first.
+  record.onclick = () => {
+    if (recorder || confirm(t("recordWithoutMic"))) send({ type: "record" });
+  };
   stop.onclick = () => send({ type: "stop" });
   // CU8 from inside the Room, with the same warning as the backoffice.
   const close = el("button", t("closeRoom"));

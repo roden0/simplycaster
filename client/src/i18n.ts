@@ -268,6 +268,8 @@ const en = {
     "Close Room {name}? Its Invitations expire and it cannot be reopened.",
   closePending:
     "{names} still have audio not uploaded: closing now leaves those Tracks incomplete. Close Room {name} anyway?",
+  recordWithoutMic:
+    "Your microphone is not enabled, so your Track would miss the start of this Take. Record anyway?",
   closeHere:
     "Close the Room? Every Invitation expires and it cannot be reopened.",
   closeHerePending:
