@@ -4,7 +4,7 @@ import { el } from "./dom.ts";
 import { estimateOffset, localNow, type ClockSample } from "./clock.ts";
 import { createRecorder, type MicState, type Recorder, type WorkerEvent } from "./recorder.ts";
 import { createLive, type Live } from "./live.ts";
-import { micProblem, parsePendingUploads, partPlan, type PendingUploads } from "./session.ts";
+import { clockTime, micProblem, parsePendingUploads, partPlan, type PendingUploads } from "./session.ts";
 import type { MicProblem } from "./protocol/MicProblem.ts";
 import type { ClientMessage } from "./protocol/ClientMessage.ts";
 import type { Join } from "./protocol/Join.ts";
@@ -65,7 +65,12 @@ takeStatus.setAttribute("role", "status");
 takeStatus.className = "take-status";
 const takeControls = el("div");
 takeControls.className = "actions";
-const recordingCard = card(t("recording"), micWarning, takeStatus, takeControls);
+const takeTime = el("dd", clockTime(0));
+const totalTime = el("dd", clockTime(0));
+const timers = el("dl");
+timers.className = "timers";
+timers.append(el("dt", t("takeTime")), takeTime, el("dt", t("totalTime")), totalTime);
+const recordingCard = card(t("recording"), timers, micWarning, takeStatus, takeControls);
 recordingCard.classList.add("take");
 // Shown before the microphone is enabled: with the live conversation, no headphones means echo in every Track.
 const headphonesNote = el("p", t("useHeadphones"));
@@ -77,6 +82,7 @@ const micCard = card(t("yourMicrophone"), headphonesNote, micRow, meterRow, cali
 const rosterList = el("ul");
 rosterList.className = "plain roster";
 const rosterCard = card(t("participants"), rosterList);
+rosterCard.classList.add("people");
 const takesList = el("div");
 takesList.className = "takes";
 const room = el("div");
@@ -98,6 +104,9 @@ let ended = false;
 let toneHz = 1000;
 /** The Take being recorded in the Room, from takeStarted until takeStopped. */
 let activeTake: { take: number; startTime: number } | undefined;
+/** The last Take, stopped or not, for the take timer; `recordedMs` is what the stopped Takes add up to. */
+let timerTake: { startTime: number; stopTime?: number } | undefined;
+let recordedMs = 0;
 /** Take this browser is recording a part of (0 = none). */
 let recordingTake = 0;
 let send: (msg: ClientMessage) => void = () => {};
@@ -217,11 +226,15 @@ async function connect(invite: string) {
         break;
       case "takeStarted":
         activeTake = { take: msg.take, startTime: msg.startTime };
+        timerTake = { startTime: msg.startTime };
+        recordedMs = msg.recordedMs;
         showTakeState();
         startTrack();
         break;
       case "takeStopped":
         activeTake = undefined;
+        timerTake = { startTime: msg.startTime, stopTime: msg.stopTime };
+        recordedMs = msg.recordedMs;
         showTakeState();
         // Sent again on every reconnect: only act on the part being recorded.
         if (recordingTake !== msg.take) break;
@@ -307,11 +320,14 @@ function renderHostControls() {
   const record = el("button", t("record"));
   record.className = "record";
   const stop = el("button", t("stop"));
-  record.onclick = () => send({ type: "record" });
+  // Enabling the microphone mid-Take records a late part without the Sync tone: ask first.
+  record.onclick = () => {
+    if (recorder || confirm(t("recordWithoutMic"))) send({ type: "record" });
+  };
   stop.onclick = () => send({ type: "stop" });
   // CU8 from inside the Room, with the same warning as the backoffice.
   const close = el("button", t("closeRoom"));
-  close.className = "danger push";
+  close.className = "danger";
   close.onclick = () => {
     if (activeTake) {
       takeStatus.textContent = t("errorRecording");
@@ -362,6 +378,15 @@ function startTrack() {
   takeStatus.textContent = t(late ? "takeRejoined" : "takeStarting", { take });
   if (!late) setTimeout(() => (takeStatus.textContent = t("takeRecording", { take })), localStart - localNow());
 }
+
+// Both timers read the Coordinator's clock, so everyone in the Room sees the same time.
+setInterval(() => {
+  if (timerTake) {
+    const end = timerTake.stopTime ?? localNow() + (clockOffsetMs ?? 0);
+    takeTime.textContent = clockTime(end - timerTake.startTime);
+  }
+  totalTime.textContent = clockTime(recordedMs);
+}, 250);
 
 setInterval(() => {
   const mark = recordingTake && clockOffsetMs !== undefined ? recorder?.driftMark() : undefined;

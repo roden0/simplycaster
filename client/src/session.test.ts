@@ -1,6 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { micProblem, parsePendingUploads, partPlan } from "./session.ts";
+import { clockTime, micProblem, parsePendingUploads, partPlan } from "./session.ts";
+
+test("timers read h:mm:ss and never go below zero", () => {
+  assert.equal(clockTime(-300), "0:00:00");
+  assert.equal(clockTime(59_999), "0:00:59");
+  assert.equal(clockTime(3_723_000), "1:02:03");
+  assert.equal(clockTime(36_000_000), "10:00:00");
+});
 
 test("a part starts at T, or a moment from now when joining late", () => {
   // T is at Coordinator 10 000 ms; this clock runs 1000 ms behind it.
