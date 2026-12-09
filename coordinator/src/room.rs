@@ -70,7 +70,14 @@ pub(crate) struct Room {
     /// Folder where this Room's Tracks are stored.
     pub(crate) dir: PathBuf,
     pub(crate) uploads: Vec<tus::Upload>,
+    /// The last `CHAT_HISTORY` Chat messages, oldest first; only in memory (ADR-0015).
+    pub(crate) chat: std::collections::VecDeque<ServerMessage>,
 }
+
+/// Chat messages kept in memory for whoever connects (ADR-0015); never written to disk.
+const CHAT_HISTORY: usize = 100;
+/// Longest Chat message, in characters.
+const MAX_CHAT_CHARS: usize = 500;
 
 /// Drift marks received for a part before room.json is written again.
 const MARKS_PER_SAVE: usize = 5;
@@ -101,6 +108,7 @@ impl Room {
             takes: Vec::new(),
             dir,
             uploads: Vec::new(),
+            chat: Default::default(),
         }
     }
 
@@ -317,6 +325,9 @@ impl Room {
             tone_hz,
             ice_servers,
         });
+        for msg in self.chat.iter().filter(|m| chat_visible_to(m, name)) {
+            let _ = tx.send(msg.clone());
+        }
         // Catch up with the current Take (CU7): keep recording in a new part, or stop.
         if let Some(t) = self.takes.last() {
             let (take, recorded_ms, start_time) = (self.take_count(), self.recorded_ms(), t.start_time);
@@ -376,6 +387,34 @@ impl Room {
                 let Some(p) = self.find(&target) else { return };
                 p.view.muted_by = muted.then(|| name.to_string());
                 self.broadcast_roster();
+            }
+            ClientMessage::Chat { to, text } => {
+                let text = text.trim();
+                let to_ok = to
+                    .as_ref()
+                    .is_none_or(|to| to != name && self.participants.iter().any(|p| &p.view.name == to));
+                if text.is_empty() || text.chars().count() > MAX_CHAT_CHARS || !to_ok {
+                    eprintln!("{} {name}: ignoring an invalid Chat message", self.id);
+                    return;
+                }
+                let msg = ServerMessage::Chat {
+                    from: name.into(),
+                    to,
+                    text: text.into(),
+                    time: now_ms(),
+                };
+                for (_, tx) in self
+                    .participants
+                    .iter()
+                    .filter(|p| chat_visible_to(&msg, &p.view.name))
+                    .filter_map(|p| p.conn.as_ref())
+                {
+                    let _ = tx.send(msg.clone());
+                }
+                if self.chat.len() == CHAT_HISTORY {
+                    self.chat.pop_front();
+                }
+                self.chat.push_back(msg);
             }
             ClientMessage::DriftMark {
                 take,
@@ -563,6 +602,7 @@ impl Room {
             return Err(BackofficeError::Recording);
         }
         self.closed = true;
+        self.chat.clear();
         if let Err(e) = room_file::remove_invitations(&self.dir) {
             eprintln!("{}: cannot remove the Invitations: {e}", self.id);
         }
@@ -697,6 +737,12 @@ impl Room {
     }
 }
 
+/// A Chat message to the whole Room reaches everyone; a private one, only its writer and its reader.
+fn chat_visible_to(msg: &ServerMessage, name: &str) -> bool {
+    matches!(msg, ServerMessage::Chat { from, to, .. }
+        if from == name || to.as_deref().is_none_or(|to| to == name))
+}
+
 /// Fixed names end up in file names: lowercase letters, digits and `-` only.
 pub(crate) fn valid_name(name: &str) -> bool {
     (1..=40).contains(&name.len())
@@ -781,6 +827,48 @@ mod tests {
         assert_eq!(status(&room, "ana"), ParticipantStatus::Connected);
         room.disconnect("ana", new_id);
         assert_eq!(status(&room, "ana"), ParticipantStatus::Disconnected);
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    fn chat_reaches_whoever_may_read_it_now_and_on_connecting() {
+        let (mut room, mut host, mut ana) = connected_room();
+        room.invite("bea", Role::Guest).unwrap();
+        let (bea_tx, mut bea) = mpsc::unbounded_channel();
+        room.connect("bea", bea_tx, vec![]);
+        drain(&mut host);
+        drain(&mut ana);
+        drain(&mut bea);
+        let chat = |to: Option<&str>, text: &str| ClientMessage::Chat {
+            to: to.map(Into::into),
+            text: text.into(),
+        };
+        let texts = |inbox: &mut Inbox| -> Vec<String> {
+            drain(inbox)
+                .into_iter()
+                .filter_map(|m| match m {
+                    ServerMessage::Chat { text, .. } => Some(text),
+                    _ => None,
+                })
+                .collect()
+        };
+        room.on_message("host", Role::Host, chat(None, " hello "));
+        room.on_message("host", Role::Host, chat(Some("ana"), "slow down"));
+        // Ignored: empty, too long, to oneself, to nobody in the Room.
+        room.on_message("ana", Role::Guest, chat(None, "  "));
+        room.on_message("ana", Role::Guest, chat(None, &"x".repeat(MAX_CHAT_CHARS + 1)));
+        room.on_message("ana", Role::Guest, chat(Some("ana"), "me"));
+        room.on_message("ana", Role::Guest, chat(Some("zoe"), "who"));
+        assert_eq!(texts(&mut host), ["hello", "slow down"]);
+        assert_eq!(texts(&mut ana), ["hello", "slow down"]);
+        assert_eq!(texts(&mut bea), ["hello"]);
+        // A reloaded page gets what it may read again.
+        let (tx, mut again) = mpsc::unbounded_channel();
+        room.connect("bea", tx, vec![]);
+        assert_eq!(texts(&mut again), ["hello"]);
+        // Never past the Room: closing forgets it.
+        room.close().unwrap();
+        assert!(room.chat.is_empty());
         std::fs::remove_dir_all(&room.dir).unwrap();
     }
 

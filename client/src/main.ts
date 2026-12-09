@@ -4,6 +4,7 @@ import { el } from "./dom.ts";
 import { estimateOffset, localNow, type ClockSample } from "./clock.ts";
 import { createRecorder, type MicState, type Recorder, type WorkerEvent } from "./recorder.ts";
 import { createLive, type Live } from "./live.ts";
+import { createChat } from "./chat.ts";
 import { clockTime, micProblem, parsePendingUploads, partPlan, type PendingUploads } from "./session.ts";
 import type { MicProblem } from "./protocol/MicProblem.ts";
 import type { ClientMessage } from "./protocol/ClientMessage.ts";
@@ -92,7 +93,16 @@ takesList.className = "takes";
 const room = el("div");
 room.className = "room";
 room.append(recordingCard, micCard, rosterCard, takesList);
-if (invite) app.append(room);
+// The Chat (ADR-0015) beside the Room on wide screens, below it on narrow ones.
+const chat = createChat({
+  send: (msg) => send(msg),
+  me: () => myName,
+  clockOffsetMs: () => clockOffsetMs ?? 0,
+});
+const studio = el("div");
+studio.className = "studio";
+studio.append(room, chat.element);
+if (invite) app.append(studio, chat.unreadBar);
 
 /** Coordinator clock minus local clock; known after the first clock sync. */
 let clockOffsetMs: number | undefined;
@@ -119,6 +129,8 @@ let sessionQuery = "";
 /** The live conversation (0c), from the welcome message on. */
 let live: Live | undefined;
 let lastRoster: ParticipantView[] = [];
+/** From welcome to the first roster: the Coordinator is replaying the Chat history. */
+let catchingUp = false;
 /** Who muted this Participant, from the roster (ADR-0014); undefined when not Muted. */
 let mutedBy: string | undefined;
 
@@ -143,7 +155,7 @@ if (!invite) {
 /** Nothing to join: only the reason stays on the page. */
 function invalidInvitation() {
   status.textContent = t("invalidInvitation");
-  room.remove();
+  studio.remove();
 }
 
 /** Exchanges the Invitation for a session cookie (ADR-0009), then opens the Room's WebSocket with it. */
@@ -198,6 +210,8 @@ async function connect(invite: string) {
     switch (msg.type) {
       case "welcome":
         myName = msg.name;
+        catchingUp = true;
+        chat.reset();
         status.textContent = "";
         who.textContent = t("whoAmI", { name: msg.name, role: t(ROLE_LABEL[msg.role]) });
         isHost = msg.role === "host";
@@ -223,6 +237,8 @@ async function connect(invite: string) {
         }
         break;
       case "roster":
+        catchingUp = false;
+        chat.roster(msg.participants.map((p) => p.name));
         lastRoster = msg.participants;
         mutedBy = msg.participants.find((p) => p.name === myName)?.mutedBy ?? undefined;
         applyMute();
@@ -255,8 +271,12 @@ async function connect(invite: string) {
         live?.leave();
         status.textContent = t("openedElsewhere");
         break;
+      case "chat":
+        chat.receive(msg, catchingUp);
+        break;
       case "roomClosed":
         ended = true;
+        chat.close();
         live?.leave();
         takeControls.replaceChildren();
         status.textContent = t("roomClosed");
