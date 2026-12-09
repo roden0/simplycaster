@@ -7,7 +7,9 @@ Video-call recordings capture what the network delivered: dropouts, compression 
 ## How it works
 
 - **Rooms of up to 5 Participants.** The Host creates a Room in the backoffice and gets one Invitation link per Guest. Nobody installs anything: they open the link in Chrome, Firefox or Safari 26+.
-- **Live conversation.** Participants hear each other in real time over WebRTC, through a TURN server built into the Coordinator.
+- **Live conversation.** Participants hear each other in real time over WebRTC, through a TURN server built into the Coordinator. Each Participant's card shows whether their audio is arriving.
+- **Mute.** Anyone can mute themselves (to cough, say), and the Host can mute or unmute anyone. While muted, nobody hears them and their Track records silence: what is said then is not recorded anywhere.
+- **Chat.** Text to the whole Room or to one Participant, for when a microphone fails or to pass a note to whoever is speaking. It is kept only in the server's memory while the Room is open: never on disk.
 - **Local recording.** Each browser records its microphone (Opus, in Ogg) and keeps it in the browser's own storage until it is safely on the server.
 - **Progressive, resumable upload.** Audio goes up while you record; if the connection drops, it resumes where it stopped.
 - **Synchronised Tracks.** The Coordinator gives every browser a reference clock, so the Tracks of a Take line up. Clock drift is corrected when converting.
@@ -143,7 +145,7 @@ Versions follow [SemVer](https://semver.org) and are published as images `ghcr.i
 docker compose up -d
 ```
 
-Avoid `latest`: pin a version and upgrade when you choose to.
+Avoid `latest`: pin a version and upgrade when you choose to. If a Room is open during the upgrade, ask its Participants to reload the page: until they do, their browser runs the previous version.
 
 ## Configuration
 
