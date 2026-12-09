@@ -51,6 +51,8 @@ const en = {
   you: "{name} (you)",
   recording: "Recording",
   noTake: "No Take is being recorded.",
+  takeTime: "Take",
+  totalTime: "Total",
   yourMicrophone: "Your microphone",
   roleHost: "Host",
   roleGuest: "Guest",

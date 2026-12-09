@@ -34,3 +34,10 @@ export function parsePendingUploads(raw: string | null): PendingUploads {
     return {};
   }
 }
+
+/** A duration as `h:mm:ss`, hours unpadded: what a recording timer shows. */
+export function clockTime(ms: number): string {
+  const s = Math.floor(Math.max(0, ms) / 1000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${Math.floor(s / 3600)}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`;
+}

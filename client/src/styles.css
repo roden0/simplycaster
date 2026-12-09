@@ -542,9 +542,11 @@ dialog {
   align-items: start;
 }
 
+/* Recording and a narrower microphone side by side; the Participants get the full width below. */
 @media (min-width: 48rem) {
   .room {
-    grid-template-columns: 1fr 1fr;
+    /* minmax(0, …): a long microphone name must not widen its column */
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
   }
 }
 
@@ -552,9 +554,47 @@ main > .room > .card {
   margin: 0;
 }
 
-.room .take,
+.room .people,
 .takes {
   grid-column: 1 / -1;
+}
+
+/* Status and buttons on the left; Take and Total timers in their own column on the right */
+.room .take {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 1rem;
+  align-content: start;
+}
+
+.room .take > * {
+  grid-column: 1;
+}
+
+.room .take > .timers {
+  grid-column: 2;
+  grid-row: 1 / span 4;
+  align-self: start;
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 0.125rem 0.75rem;
+  align-items: baseline;
+  margin: 0;
+}
+
+.timers dt {
+  color: var(--muted);
+}
+
+.timers dd {
+  margin: 0;
+  font-size: 1.75rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.timers dd:last-child {
+  font-size: 1.125rem;
 }
 
 .takes {
@@ -595,16 +635,18 @@ button.record {
   color: var(--bg);
 }
 
-.push {
-  margin-left: auto;
+/* One tile per Participant */
+.roster {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: 0.75rem;
 }
 
-.roster li {
-  padding: 0.5rem 0;
-}
-
-.roster li + li {
-  border-top: 1px solid var(--border);
+ul.plain.roster li {
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
 }
 
 .roster p {

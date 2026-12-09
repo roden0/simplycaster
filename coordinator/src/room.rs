@@ -318,13 +318,19 @@ impl Room {
         });
         // Catch up with the current Take (CU7): keep recording in a new part, or stop.
         if let Some(t) = self.takes.last() {
-            let take = self.take_count();
+            let (take, recorded_ms, start_time) = (self.take_count(), self.recorded_ms(), t.start_time);
             let _ = tx.send(match t.stop_time {
                 None => ServerMessage::TakeStarted {
                     take,
-                    start_time: t.start_time,
+                    start_time,
+                    recorded_ms,
                 },
-                Some(stop_time) => ServerMessage::TakeStopped { take, stop_time },
+                Some(stop_time) => ServerMessage::TakeStopped {
+                    take,
+                    start_time,
+                    stop_time,
+                    recorded_ms,
+                },
             });
         }
         if role == Role::Host {
@@ -504,7 +510,17 @@ impl Room {
         self.broadcast(ServerMessage::TakeStarted {
             take: self.take_count(),
             start_time,
+            recorded_ms: self.recorded_ms(),
         });
+    }
+
+    /// How long the stopped Takes last together.
+    fn recorded_ms(&self) -> f64 {
+        self.takes
+            .iter()
+            .filter(|t| !t.deleted)
+            .filter_map(|t| Some(t.stop_time? - t.start_time))
+            .sum()
     }
 
     pub(crate) fn stop_take(&mut self) {
@@ -514,7 +530,13 @@ impl Room {
         self.recording = false;
         let (take, stop_time) = (self.take_count(), now_ms() + STOP_LEAD_MS);
         self.takes[take as usize - 1].stop_time = Some(stop_time);
-        self.broadcast(ServerMessage::TakeStopped { take, stop_time });
+        let (start_time, recorded_ms) = (self.takes[take as usize - 1].start_time, self.recorded_ms());
+        self.broadcast(ServerMessage::TakeStopped {
+            take,
+            start_time,
+            stop_time,
+            recorded_ms,
+        });
         self.broadcast_take_tracks(take);
         self.save_metadata();
         self.refresh_syncing();
@@ -749,6 +771,24 @@ mod tests {
         assert_eq!(status(&room, "ana"), ParticipantStatus::Connected);
         room.disconnect("ana", new_id);
         assert_eq!(status(&room, "ana"), ParticipantStatus::Disconnected);
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    fn the_total_adds_up_the_stopped_takes_only() {
+        let (mut room, _host, _ana) = connected_room();
+        let take = |start_time, stop_time, deleted| Take {
+            start_time,
+            stop_time,
+            deleted,
+        };
+        room.takes = vec![
+            take(1000.0, Some(4000.0), false),
+            take(5000.0, Some(6000.0), true),
+            take(7000.0, Some(8500.0), false),
+            take(9000.0, None, false),
+        ];
+        assert_eq!(room.recorded_ms(), 4500.0);
         std::fs::remove_dir_all(&room.dir).unwrap();
     }
 

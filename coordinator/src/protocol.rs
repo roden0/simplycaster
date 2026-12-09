@@ -129,14 +129,19 @@ pub enum ServerMessage {
         participants: Vec<ParticipantView>,
     },
     /// Every Participant inserts the Sync tone and starts its Track at `start_time` (Coordinator clock, ms).
+    /// `recorded_ms`: what the stopped Takes before it add up to, for the Room's total time.
     TakeStarted {
         take: u32,
         start_time: f64,
+        recorded_ms: f64,
     },
     /// Every Participant ends its Track at `stop_time` (Coordinator clock, ms).
+    /// `start_time` and `recorded_ms` (this Take included) let a late arrival show both timers.
     TakeStopped {
         take: u32,
+        start_time: f64,
         stop_time: f64,
+        recorded_ms: f64,
     },
     /// The same Invitation connected from somewhere else; this connection is closed and must not reconnect.
     Replaced,
