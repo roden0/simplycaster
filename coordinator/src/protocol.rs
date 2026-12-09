@@ -102,6 +102,11 @@ pub enum ClientMessage {
         name: String,
         muted: bool,
     },
+    /// A Chat message (ADR-0015): to the whole Room, or only to Participant `to`.
+    Chat {
+        to: Option<String>,
+        text: String,
+    },
     /// Host only.
     Record,
     /// Host only.
@@ -153,6 +158,14 @@ pub enum ServerMessage {
     },
     /// The same Invitation connected from somewhere else; this connection is closed and must not reconnect.
     Replaced,
+    /// A Chat message (ADR-0015), sent to whoever may read it; `time` on the Coordinator clock (ms).
+    /// On connecting, the ones still kept arrive again, so a reloaded page shows them.
+    Chat {
+        from: String,
+        to: Option<String>,
+        text: String,
+        time: f64,
+    },
     /// The Host closed the Room (CU8): Invitations have expired, so this connection is closed for good.
     RoomClosed,
     /// Complete Track parts of a Take; `pending` are the Participants who recorded it and still have audio to upload.
