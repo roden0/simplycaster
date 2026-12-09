@@ -287,7 +287,9 @@ const en = {
     "FLAC opens in any editor: one file per Participant and Take, all as long as the Take, with each clock's drift corrected and silence where audio was lost. Place them all at zero.",
   requestFailed: "Request failed ({status}).",
   errorInvalidName:
-    "That name is not valid. A Room name needs some letters or digits; other names, only letters, digits and dashes (up to 40).",
+    "That name is not valid: it needs some letters or digits.",
+  errorInvalidParticipantName:
+    "That Participant name is not valid: use only letters, digits and dashes (up to 40).",
   errorNameTaken: "That name is already in this Room.",
   errorRoomFull: "A Room holds at most {max} Participants.",
   errorRecording: "A Take is being recorded: stop it before closing the Room.",

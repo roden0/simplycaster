@@ -109,7 +109,7 @@ impl Room {
             return Err(BackofficeError::Closed);
         }
         if !valid_name(name) {
-            return Err(BackofficeError::InvalidName);
+            return Err(BackofficeError::InvalidParticipantName);
         }
         if self.participants.iter().any(|p| p.view.name == name) {
             return Err(BackofficeError::NameTaken);

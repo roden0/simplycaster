@@ -247,8 +247,10 @@ pub struct CreateInvitation {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub enum BackofficeError {
-    /// Names may only use letters, digits and `-`; they end up in file names.
+    /// A Room, Podcast, Episode or Account name with nothing usable in it.
     InvalidName,
+    /// Participant names end up in file names: only letters, digits and `-`.
+    InvalidParticipantName,
     NameTaken,
     /// A Room holds at most `MAX_PARTICIPANTS`.
     RoomFull,
