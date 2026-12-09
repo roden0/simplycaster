@@ -87,6 +87,7 @@ pub fn webauthn(public_url: &str) -> Result<Webauthn, String> {
 pub fn error(e: BackofficeError) -> Response {
     let status = match e {
         BackofficeError::InvalidName
+        | BackofficeError::InvalidParticipantName
         | BackofficeError::InvalidEmail
         | BackofficeError::InvalidDetails
         | BackofficeError::InvalidFile => StatusCode::BAD_REQUEST,

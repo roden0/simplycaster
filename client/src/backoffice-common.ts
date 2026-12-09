@@ -14,6 +14,7 @@ export const base = "/api/backoffice";
 
 const ERROR_KEY: Record<BackofficeError, MessageKey> = {
   invalidName: "errorInvalidName",
+  invalidParticipantName: "errorInvalidParticipantName",
   nameTaken: "errorNameTaken",
   roomFull: "errorRoomFull",
   recording: "errorRecording",
