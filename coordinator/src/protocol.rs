@@ -49,6 +49,9 @@ pub struct ParticipantView {
     /// Some of this Participant's Tracks still have audio pending upload.
     pub syncing: bool,
     pub mic_problem: Option<MicProblem>,
+    /// Who muted this Participant (themselves or the Host); `None` when not Muted (ADR-0014).
+    /// Their browser silences both the live conversation and their Track while it is set.
+    pub muted_by: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, TS)]
@@ -93,6 +96,11 @@ pub enum ClientMessage {
     Signal {
         to: String,
         data: String,
+    },
+    /// Mutes or unmutes Participant `name` (ADR-0014): oneself, or anyone for the Host.
+    Mute {
+        name: String,
+        muted: bool,
     },
     /// Host only.
     Record,

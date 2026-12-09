@@ -59,6 +59,12 @@ const en = {
   statusConnected: "connected",
   statusDisconnected: "disconnected",
   statusSyncing: "syncing",
+  statusMuted: "muted",
+  mute: "Mute",
+  unmute: "Unmute",
+  signalOf: "Signal from {name}",
+  youAreMuted: "You are muted: nobody hears you and your Track records silence.",
+  hostMutedYou: "{name} muted you: nobody hears you and your Track records silence. Unmute when you are ready.",
   clockOffset: "clock offset {offset} ms (round trip {rtt} ms)",
   clockPending: "measuring clock…",
   micError:

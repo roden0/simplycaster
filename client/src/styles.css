@@ -674,3 +674,24 @@ ul.plain.roster li {
   border-radius: var(--radius);
   font-size: 0.875rem;
 }
+
+/* Muted: a word and a symbol, never colour alone */
+.badge.muted::before {
+  content: "✕ ";
+}
+
+/* A warning, not an error: the Participant chose it, or the Host did */
+.card .muted-note {
+  color: var(--warn-text);
+  background: var(--warn-bg);
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius);
+}
+
+.roster meter {
+  margin: 0.5rem 0 0;
+}
+
+.roster button {
+  margin-top: 0.5rem;
+}

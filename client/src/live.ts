@@ -19,6 +19,8 @@ type Peer = {
   makingOffer: boolean;
   ignoreOffer: boolean;
   audio: HTMLAudioElement;
+  /** Measures what arrives from them, for the signal on their card (ADR-0014). */
+  analyser?: AnalyserNode;
 };
 
 export type Live = ReturnType<typeof createLive>;
@@ -34,6 +36,8 @@ export function createLive(myName: string, send: (to: string, data: string) => v
   let early: [string, string][] = [];
   /** Signals are handled one at a time, in order: a candidate needs its description set first. */
   let queue = Promise.resolve();
+  /** Only for measuring: playback stays on the audio elements. Created after the page's first click. */
+  let meterCtx: AudioContext | undefined;
 
   function open(name: string): Peer {
     const pc = new RTCPeerConnection({ iceServers });
@@ -44,8 +48,14 @@ export function createLive(myName: string, send: (to: string, data: string) => v
     peers.set(name, peer);
     const signal = (data: Omit<Signal, "id">) => send(name, JSON.stringify({ id: peer.id, ...data }));
     pc.ontrack = (e) => {
-      audio.srcObject = new MediaStream([e.track]);
+      const stream = new MediaStream([e.track]);
+      audio.srcObject = stream;
       audio.play().catch(() => {});
+      meterCtx ??= new AudioContext();
+      meterCtx.resume().catch(() => {});
+      peer.analyser?.disconnect();
+      peer.analyser = meterCtx.createAnalyser();
+      meterCtx.createMediaStreamSource(stream).connect(peer.analyser);
     };
     pc.onicecandidate = (e) => {
       if (e.candidate) signal({ candidate: e.candidate.toJSON() });
@@ -76,6 +86,7 @@ export function createLive(myName: string, send: (to: string, data: string) => v
     if (peer.remoteId) dead.add(peer.remoteId);
     peer.pc.close();
     peer.audio.srcObject = null;
+    peer.analyser?.disconnect();
     peers.delete(name);
     onChange();
   }
@@ -110,6 +121,15 @@ export function createLive(myName: string, send: (to: string, data: string) => v
     receive,
 
     state: (name: string): RTCPeerConnectionState | undefined => peers.get(name)?.pc.connectionState,
+
+    /** Peak of the audio arriving from `name` right now, 0–1; 0 with no live connection. */
+    level(name: string): number {
+      const analyser = peers.get(name)?.analyser;
+      if (!analyser) return 0;
+      const buf = new Float32Array(analyser.fftSize);
+      analyser.getFloatTimeDomainData(buf);
+      return buf.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+    },
 
     leave() {
       track = undefined;

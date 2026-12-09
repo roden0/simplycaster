@@ -40,6 +40,7 @@ impl Participant {
                 clock_rtt_ms: None,
                 syncing: false,
                 mic_problem: None,
+                muted_by: None,
             },
             conn: None,
         }
@@ -365,6 +366,15 @@ impl Room {
             ClientMessage::MicStatus { problem } => {
                 let Some(p) = self.find(name) else { return };
                 p.view.mic_problem = problem;
+                self.broadcast_roster();
+            }
+            ClientMessage::Mute { name: target, muted } => {
+                if target != name && role != Role::Host {
+                    eprintln!("{} {name}: only the Host can mute others", self.id);
+                    return;
+                }
+                let Some(p) = self.find(&target) else { return };
+                p.view.muted_by = muted.then(|| name.to_string());
                 self.broadcast_roster();
             }
             ClientMessage::DriftMark {
@@ -771,6 +781,29 @@ mod tests {
         assert_eq!(status(&room, "ana"), ParticipantStatus::Connected);
         room.disconnect("ana", new_id);
         assert_eq!(status(&room, "ana"), ParticipantStatus::Disconnected);
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    fn only_the_host_mutes_others() {
+        let (mut room, _host, _ana) = connected_room();
+        let mute = |name: &str, muted| ClientMessage::Mute {
+            name: name.into(),
+            muted,
+        };
+        let muted_by = |room: &mut Room, name: &str| room.find(name).unwrap().view.muted_by.clone();
+        room.on_message("ana", Role::Guest, mute("host", true));
+        assert_eq!(muted_by(&mut room, "host"), None);
+        room.on_message("ana", Role::Guest, mute("ana", true));
+        assert_eq!(muted_by(&mut room, "ana").as_deref(), Some("ana"));
+        room.on_message("host", Role::Host, mute("ana", false));
+        assert_eq!(muted_by(&mut room, "ana"), None);
+        room.on_message("host", Role::Host, mute("ana", true));
+        assert_eq!(muted_by(&mut room, "ana").as_deref(), Some("host"));
+        // Kept across a reconnection: the browser applies it again before recording.
+        let (tx, _inbox) = mpsc::unbounded_channel();
+        room.connect("ana", tx, vec![]);
+        assert_eq!(muted_by(&mut room, "ana").as_deref(), Some("host"));
         std::fs::remove_dir_all(&room.dir).unwrap();
     }
 
