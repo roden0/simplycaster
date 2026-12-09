@@ -60,6 +60,10 @@ function card(title: string, ...children: HTMLElement[]): HTMLElement {
 const micWarning = el("p");
 micWarning.setAttribute("role", "alert");
 micWarning.className = "alert";
+// Muted is a decision, not a fault: its own line, so a microphone problem does not overwrite it.
+const muteNote = el("p");
+muteNote.setAttribute("role", "status");
+muteNote.className = "alert muted-note";
 const takeStatus = el("p", t("noTake"));
 takeStatus.setAttribute("role", "status");
 takeStatus.className = "take-status";
@@ -70,7 +74,7 @@ const totalTime = el("dd", clockTime(0));
 const timers = el("dl");
 timers.className = "timers";
 timers.append(el("dt", t("takeTime")), takeTime, el("dt", t("totalTime")), totalTime);
-const recordingCard = card(t("recording"), timers, micWarning, takeStatus, takeControls);
+const recordingCard = card(t("recording"), timers, micWarning, muteNote, takeStatus, takeControls);
 recordingCard.classList.add("take");
 // Shown before the microphone is enabled: with the live conversation, no headphones means echo in every Track.
 const headphonesNote = el("p", t("useHeadphones"));
@@ -115,6 +119,8 @@ let sessionQuery = "";
 /** The live conversation (0c), from the welcome message on. */
 let live: Live | undefined;
 let lastRoster: ParticipantView[] = [];
+/** Who muted this Participant, from the roster (ADR-0014); undefined when not Muted. */
+let mutedBy: string | undefined;
 
 if (!invite) {
   status.textContent = t("noInvitation");
@@ -218,6 +224,8 @@ async function connect(invite: string) {
         break;
       case "roster":
         lastRoster = msg.participants;
+        mutedBy = msg.participants.find((p) => p.name === myName)?.mutedBy ?? undefined;
+        applyMute();
         renderRoster(msg.participants);
         live?.roster(msg.participants.filter((p) => p.status === "connected").map((p) => p.name));
         break;
@@ -289,8 +297,17 @@ function renderRoster(participants: ParticipantView[]) {
       role.className = "badge";
       head.append(name, role, state);
       if (p.syncing) head.append(Object.assign(el("span", t("statusSyncing")), { className: "badge" }));
+      if (p.mutedBy) head.append(Object.assign(el("span", t("statusMuted")), { className: "badge muted" }));
       const item = el("li");
       item.append(head);
+      if (connected) {
+        // The signal: what arrives live from them, or this microphone for oneself. Filled by drawLevels.
+        const meter = el("meter");
+        meter.max = 1;
+        meter.dataset.level = p.name;
+        meter.setAttribute("aria-label", t("signalOf", { name: p.name }));
+        item.append(meter);
+      }
       if (p.micProblem) {
         const problem = el("p", t("micProblemEntry", { problem: t(MIC_PROBLEM_LABEL[p.micProblem]) }));
         problem.className = "warn";
@@ -298,9 +315,36 @@ function renderRoster(participants: ParticipantView[]) {
       }
       const details = [...(liveLabel ? [t(liveLabel)] : []), ...(connected ? [clock] : [])];
       if (details.length) item.append(Object.assign(el("p", list(details)), { className: "meta" }));
+      if (p.name === myName || isHost) {
+        const muted = !!p.mutedBy;
+        const toggle = el("button", t(muted ? "unmute" : "mute"));
+        toggle.setAttribute("aria-pressed", String(muted));
+        toggle.onclick = () => send({ type: "mute", name: p.name, muted: !muted });
+        item.append(toggle);
+      }
       return item;
     }),
   );
+}
+
+/** Fills every card's signal meter; one loop for all, so a new roster needs nothing more. */
+(function drawLevels() {
+  for (const meter of rosterList.querySelectorAll<HTMLMeterElement>("meter[data-level]")) {
+    const name = meter.dataset.level!;
+    meter.value = name === myName ? (recorder?.level() ?? 0) : (live?.level(name) ?? 0);
+  }
+  requestAnimationFrame(drawLevels);
+})();
+
+/**
+ * Muted (ADR-0014): the microphone track off, so the live conversation and the Track both get
+ * silence while the Track keeps its length. Applied again on every roster and microphone change.
+ */
+function applyMute() {
+  const track = recorder?.micTrack();
+  if (track) track.enabled = !mutedBy;
+  muteNote.textContent = !mutedBy ? "" : mutedBy === myName ? t("youAreMuted") : t("hostMutedYou", { name: mutedBy });
+  refreshMicProblem();
 }
 
 /** How the live conversation with each other Participant is going. */
@@ -422,7 +466,8 @@ let sentMicProblem: MicProblem | null | undefined;
 
 /** Shows the worst current microphone problem here and tells the Coordinator, so the Host sees it too. */
 function refreshMicProblem() {
-  const problem = micProblem(micState, document.hidden);
+  // Muted silence is chosen: it is not a silent microphone.
+  const problem = micProblem(mutedBy && micState ? { ...micState, silent: false } : micState, document.hidden);
   micWarning.textContent = problem ? t(MIC_PROBLEM_WARNING[problem]) : "";
   if (problem === sentMicProblem) return;
   sentMicProblem = problem;
@@ -589,10 +634,12 @@ async function setupMicrophone() {
     );
     select.onchange = async () => {
       await rec.openMicrophone(select.value);
+      applyMute();
       live?.setTrack(rec.micTrack());
       showLatency(); // a new microphone needs a new calibration
     };
     recorder = rec;
+    applyMute();
     live?.setTrack(rec.micTrack());
     keepAwake();
     setupCalibration(rec);

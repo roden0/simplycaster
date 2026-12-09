@@ -15,4 +15,9 @@ clockOffsetMs: number | null, clockRttMs: number | null,
 /**
  * Some of this Participant's Tracks still have audio pending upload.
  */
-syncing: boolean, micProblem: MicProblem | null, };
+syncing: boolean, micProblem: MicProblem | null, 
+/**
+ * Who muted this Participant (themselves or the Host); `None` when not Muted (ADR-0014).
+ * Their browser silences both the live conversation and their Track while it is set.
+ */
+mutedBy: string | null, };
