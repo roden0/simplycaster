@@ -734,6 +734,11 @@ ul.plain.roster li {
   transform: scaleX(-1);
 }
 
+/* "Disable video": under the title, above the cards it affects */
+.people > button {
+  margin-bottom: 0.75rem;
+}
+
 .roster button + button {
   margin-left: 0.5rem;
 }

@@ -139,7 +139,7 @@ let mutedBy: string | undefined;
 let camera: MediaStreamTrack | undefined;
 /** One element per Participant, kept across roster renders so the picture does not restart. */
 const videos = new Map<string, HTMLVideoElement>();
-/** "Disable video" in the header: stop receiving the others' Cameras. Local, never stored. */
+/** "Disable video" in the Participants card: stop receiving the others' Cameras. Local, never stored. */
 let receiveVideo = true;
 const videoToggle = el("button");
 function showVideoToggle() {
@@ -242,7 +242,7 @@ async function connect(invite: string) {
         );
         live.setIceServers(msg.iceServers);
         if (recorder) live.setTrack(recorder.micTrack());
-        bar.append(videoToggle);
+        cameraNote.before(videoToggle);
         // The Coordinator turns the Camera off on every new connection: a reconnection keeps it on.
         if (camera) send({ type: "camera", on: true });
         if (isHost) renderHostControls();
