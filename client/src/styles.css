@@ -183,6 +183,30 @@ button.danger {
   color: var(--danger);
 }
 
+/*
+ * Toggles (Mute, camera, video): the label says what pressing does, so no aria-pressed; the look
+ * marks the state that lasts, with the badges' symbols, never colour alone. "cut": something stops
+ * reaching someone (muted, video disabled). "on": something of yours goes out (your camera).
+ */
+button[data-state="cut"] {
+  color: var(--warn-text);
+  background: var(--warn-bg);
+  border-color: var(--warn-text);
+}
+
+button[data-state="cut"]::before {
+  content: "✕ ";
+}
+
+button[data-state="on"] {
+  border-color: var(--ok);
+}
+
+button[data-state="on"]::before {
+  content: "● ";
+  color: var(--ok);
+}
+
 input,
 select,
 textarea {
@@ -610,6 +634,19 @@ dialog {
   margin: 0;
 }
 
+/* Narrow screens: the timers above, so the status and the buttons get the whole width */
+@media (max-width: 30rem) {
+  .room .take {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .room .take > .timers {
+    grid-column: 1;
+    grid-row: auto;
+    justify-self: start;
+  }
+}
+
 .timers dt {
   color: var(--muted);
 }
@@ -715,8 +752,28 @@ ul.plain.roster li {
   margin: 0.5rem 0 0;
 }
 
-.roster button {
+.roster .actions {
   margin-top: 0.5rem;
+}
+
+/* Camera (ADR-0016): a reference picture in the card, mine mirrored like a mirror */
+.roster video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  margin-top: 0.5rem;
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.roster video.mirror {
+  transform: scaleX(-1);
+}
+
+/* "Disable video": under the title, above the cards it affects */
+.people > button {
+  margin-bottom: 0.75rem;
 }
 
 /* Room and Chat: side by side on wide screens, the Chat sticking to the right */

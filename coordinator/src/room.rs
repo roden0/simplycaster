@@ -41,6 +41,7 @@ impl Participant {
                 syncing: false,
                 mic_problem: None,
                 muted_by: None,
+                camera: false,
             },
             conn: None,
         }
@@ -318,6 +319,7 @@ impl Room {
         }
         p.view.status = ParticipantStatus::Connected;
         p.view.mic_problem = None;
+        p.view.camera = false;
         let role = p.view.role;
         let _ = tx.send(ServerMessage::Welcome {
             name: name.into(),
@@ -360,6 +362,7 @@ impl Room {
         if p.conn.as_ref().is_some_and(|(id, _)| *id == conn_id) {
             p.conn = None;
             p.view.status = ParticipantStatus::Disconnected;
+            p.view.camera = false;
             self.broadcast_roster();
         }
     }
@@ -415,6 +418,11 @@ impl Room {
                     self.chat.pop_front();
                 }
                 self.chat.push_back(msg);
+            }
+            ClientMessage::Camera { on } => {
+                let Some(p) = self.find(name) else { return };
+                p.view.camera = on;
+                self.broadcast_roster();
             }
             ClientMessage::DriftMark {
                 take,
@@ -892,6 +900,19 @@ mod tests {
         let (tx, _inbox) = mpsc::unbounded_channel();
         room.connect("ana", tx, vec![]);
         assert_eq!(muted_by(&mut room, "ana").as_deref(), Some("host"));
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    fn the_camera_is_ones_own_and_off_on_reconnecting() {
+        let (mut room, _host, _ana) = connected_room();
+        let camera = |room: &mut Room, name: &str| room.find(name).unwrap().view.camera;
+        room.on_message("ana", Role::Guest, ClientMessage::Camera { on: true });
+        assert!(camera(&mut room, "ana"));
+        assert!(!camera(&mut room, "host"));
+        let (tx, _inbox) = mpsc::unbounded_channel();
+        room.connect("ana", tx, vec![]);
+        assert!(!camera(&mut room, "ana"));
         std::fs::remove_dir_all(&room.dir).unwrap();
     }
 

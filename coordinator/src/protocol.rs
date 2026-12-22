@@ -52,6 +52,8 @@ pub struct ParticipantView {
     /// Who muted this Participant (themselves or the Host); `None` when not Muted (ADR-0014).
     /// Their browser silences both the live conversation and their Track while it is set.
     pub muted_by: Option<String>,
+    /// This Participant's Camera is on (ADR-0016). Off on every new connection.
+    pub camera: bool,
 }
 
 #[derive(Clone, Debug, Serialize, TS)]
@@ -106,6 +108,10 @@ pub enum ClientMessage {
     Chat {
         to: Option<String>,
         text: String,
+    },
+    /// Turns one's own Camera on or off (ADR-0016). Nobody else can.
+    Camera {
+        on: bool,
     },
     /// Host only.
     Record,
