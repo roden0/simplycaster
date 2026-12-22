@@ -634,6 +634,19 @@ dialog {
   margin: 0;
 }
 
+/* Narrow screens: the timers above, so the status and the buttons get the whole width */
+@media (max-width: 30rem) {
+  .room .take {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .room .take > .timers {
+    grid-column: 1;
+    grid-row: auto;
+    justify-self: start;
+  }
+}
+
 .timers dt {
   color: var(--muted);
 }
@@ -739,7 +752,7 @@ ul.plain.roster li {
   margin: 0.5rem 0 0;
 }
 
-.roster button {
+.roster .actions {
   margin-top: 0.5rem;
 }
 
@@ -761,10 +774,6 @@ ul.plain.roster li {
 /* "Disable video": under the title, above the cards it affects */
 .people > button {
   margin-bottom: 0.75rem;
-}
-
-.roster button + button {
-  margin-left: 0.5rem;
 }
 
 /* Room and Chat: side by side on wide screens, the Chat sticking to the right */

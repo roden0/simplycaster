@@ -88,6 +88,7 @@ const rosterList = el("ul");
 rosterList.className = "plain roster";
 const cameraNote = el("p");
 cameraNote.setAttribute("role", "alert");
+cameraNote.className = "alert";
 const rosterCard = card(t("participants"), cameraNote, rosterList);
 rosterCard.classList.add("people");
 const takesList = el("div");
@@ -325,6 +326,8 @@ async function connect(invite: string) {
 }
 
 function renderRoster(participants: ParticipantView[]) {
+  // Only while it changes something: someone else's Camera is on, or video is already disabled.
+  videoToggle.hidden = receiveVideo && !participants.some((p) => p.camera && p.name !== myName);
   rosterList.replaceChildren(
     ...participants.map((p) => {
       const connected = p.status === "connected";
@@ -363,19 +366,22 @@ function renderRoster(participants: ParticipantView[]) {
       }
       const details = [...(liveLabel ? [t(liveLabel)] : []), ...(connected ? [clock] : [])];
       if (details.length) item.append(Object.assign(el("p", list(details)), { className: "meta" }));
+      const controls = el("div");
+      controls.className = "actions";
       if (p.name === myName || isHost) {
         const muted = !!p.mutedBy;
         const toggle = el("button", t(muted ? "unmute" : "mute"));
         if (muted) toggle.dataset.state = "cut";
         toggle.onclick = () => send({ type: "mute", name: p.name, muted: !muted });
-        item.append(toggle);
+        controls.append(toggle);
       }
       if (p.name === myName) {
         const toggle = el("button", t(camera ? "stopCamera" : "startCamera"));
         if (camera) toggle.dataset.state = "on";
         toggle.onclick = () => (camera ? stopCamera() : startCamera());
-        item.append(toggle);
+        controls.append(toggle);
       }
+      if (controls.children.length) item.append(controls);
       return item;
     }),
   );
