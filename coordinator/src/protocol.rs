@@ -592,3 +592,210 @@ pub struct EpisodeView {
     /// In the feed as last generated.
     pub live: bool,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(json: &str) -> Result<ClientMessage, serde_json::Error> {
+        serde_json::from_str(json)
+    }
+
+    #[test]
+    fn every_message_parses_from_its_wire_form() {
+        assert!(matches!(
+            parse(r#"{"type":"camera","on":true}"#),
+            Ok(ClientMessage::Camera { on: true })
+        ));
+        assert!(matches!(
+            parse(r#"{"type":"mute","name":"ana","muted":false}"#),
+            Ok(ClientMessage::Mute { muted: false, .. })
+        ));
+        assert!(matches!(
+            parse(r#"{"type":"chat","to":null,"text":"hi"}"#),
+            Ok(ClientMessage::Chat { to: None, .. })
+        ));
+        assert!(matches!(
+            parse(r#"{"type":"chat","to":"ana","text":"hi"}"#),
+            Ok(ClientMessage::Chat { to: Some(_), .. })
+        ));
+        assert!(matches!(parse(r#"{"type":"record"}"#), Ok(ClientMessage::Record)));
+        assert!(matches!(parse(r#"{"type":"stop"}"#), Ok(ClientMessage::Stop)));
+        assert!(matches!(parse(r#"{"type":"close"}"#), Ok(ClientMessage::Close)));
+        assert!(matches!(
+            parse(r#"{"type":"ping","clientTime":1.5}"#),
+            Ok(ClientMessage::Ping { .. })
+        ));
+        assert!(matches!(
+            parse(r#"{"type":"clockOffset","offsetMs":-3,"rttMs":20}"#),
+            Ok(ClientMessage::ClockOffset { .. })
+        ));
+        assert!(matches!(
+            parse(r#"{"type":"signal","to":"ana","data":"{}"}"#),
+            Ok(ClientMessage::Signal { .. })
+        ));
+        let drift =
+            r#"{"type":"driftMark","take":1,"samples":96000,"coordinatorTime":1e12,"clockOffsetMs":0,"clockRttMs":0}"#;
+        assert!(matches!(parse(drift), Ok(ClientMessage::DriftMark { .. })));
+    }
+
+    #[test]
+    fn a_camera_message_needs_a_real_boolean() {
+        for bad in [
+            r#"{"type":"camera"}"#,
+            r#"{"type":"camera","on":null}"#,
+            r#"{"type":"camera","on":"true"}"#,
+            r#"{"type":"camera","on":1}"#,
+            r#"{"type":"camera","on":0}"#,
+            r#"{"type":"camera","On":true}"#,
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn extra_fields_are_ignored() {
+        assert!(matches!(
+            parse(r#"{"type":"camera","on":true,"name":"host","extra":[1]}"#),
+            Ok(ClientMessage::Camera { on: true })
+        ));
+    }
+
+    #[test]
+    fn a_message_without_a_known_type_is_refused() {
+        for bad in [
+            "",
+            "null",
+            "[]",
+            "42",
+            "\"camera\"",
+            "{}",
+            r#"{"on":true}"#,
+            r#"{"type":null}"#,
+            r#"{"type":5}"#,
+            r#"{"type":"Camera","on":true}"#,
+            r#"{"type":"camera ","on":true}"#,
+            r#"{"type":"unknown"}"#,
+            r#"{"type":"welcome"}"#,
+            r#"{"type":"roster","participants":[]}"#,
+            "{\"type\":\"camera\",\"on\":true",
+        ] {
+            assert!(parse(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn fields_are_camel_case_on_the_wire() {
+        assert!(parse(r#"{"type":"ping","client_time":1}"#).is_err());
+        assert!(parse(r#"{"type":"clockOffset","offset_ms":1,"rtt_ms":2}"#).is_err());
+        assert!(parse(r#"{"type":"micStatus","problem":"ended"}"#).is_ok());
+    }
+
+    #[test]
+    fn a_mute_needs_a_name_and_a_boolean() {
+        for bad in [
+            r#"{"type":"mute","muted":true}"#,
+            r#"{"type":"mute","name":"ana"}"#,
+            r#"{"type":"mute","name":null,"muted":true}"#,
+            r#"{"type":"mute","name":5,"muted":true}"#,
+            r#"{"type":"mute","name":"ana","muted":"yes"}"#,
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_chat_needs_text_and_a_string_or_null_recipient() {
+        assert!(
+            parse(r#"{"type":"chat","text":"hi"}"#).is_ok(),
+            "a missing `to` is the whole Room"
+        );
+        for bad in [
+            r#"{"type":"chat"}"#,
+            r#"{"type":"chat","to":null}"#,
+            r#"{"type":"chat","text":null}"#,
+            r#"{"type":"chat","text":5}"#,
+            r#"{"type":"chat","to":5,"text":"hi"}"#,
+            r#"{"type":"chat","to":["ana"],"text":"hi"}"#,
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_mic_status_accepts_only_known_problems() {
+        for (json, want) in [
+            (r#"{"type":"micStatus","problem":"ended"}"#, Some(MicProblem::Ended)),
+            (r#"{"type":"micStatus","problem":"muted"}"#, Some(MicProblem::Muted)),
+            (r#"{"type":"micStatus","problem":"hidden"}"#, Some(MicProblem::Hidden)),
+            (r#"{"type":"micStatus","problem":"silent"}"#, Some(MicProblem::Silent)),
+            (r#"{"type":"micStatus","problem":null}"#, None),
+            (r#"{"type":"micStatus"}"#, None),
+        ] {
+            match parse(json) {
+                Ok(ClientMessage::MicStatus { problem }) => assert_eq!(problem, want, "{json}"),
+                other => panic!("{json}: {other:?}"),
+            }
+        }
+        for bad in [
+            r#"{"type":"micStatus","problem":"Ended"}"#,
+            r#"{"type":"micStatus","problem":"broken"}"#,
+            r#"{"type":"micStatus","problem":0}"#,
+            r#"{"type":"micStatus","problem":""}"#,
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_drift_mark_refuses_negative_fractional_or_missing_numbers() {
+        let mark = |take: &str, samples: &str| {
+            parse(&format!(
+                r#"{{"type":"driftMark","take":{take},"samples":{samples},"coordinatorTime":1,"clockOffsetMs":0,"clockRttMs":0}}"#
+            ))
+        };
+        assert!(mark("1", "0").is_ok());
+        assert!(mark("1", "18446744073709551615").is_ok());
+        for (take, samples) in [
+            ("-1", "0"),
+            ("1.5", "0"),
+            ("4294967296", "0"),
+            ("1", "-1"),
+            ("1", "1.5"),
+            ("\"1\"", "0"),
+            ("null", "0"),
+        ] {
+            assert!(mark(take, samples).is_err(), "take={take} samples={samples}");
+        }
+        assert!(parse(r#"{"type":"driftMark","take":1,"samples":1}"#).is_err());
+    }
+
+    #[test]
+    fn numbers_that_are_not_finite_are_refused_by_the_parser() {
+        for bad in [
+            r#"{"type":"ping","clientTime":NaN}"#,
+            r#"{"type":"ping","clientTime":Infinity}"#,
+            r#"{"type":"ping","clientTime":null}"#,
+            r#"{"type":"ping","clientTime":"1"}"#,
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+        // JSON numbers too big for f64 overflow to infinity rather than being refused.
+        assert!(parse(r#"{"type":"ping","clientTime":1e999}"#).is_err());
+    }
+
+    #[test]
+    fn a_signal_needs_both_strings() {
+        assert!(parse(r#"{"type":"signal","to":"ana"}"#).is_err());
+        assert!(parse(r#"{"type":"signal","data":"x"}"#).is_err());
+        assert!(parse(r#"{"type":"signal","to":"ana","data":{"sdp":"x"}}"#).is_err());
+    }
+
+    #[test]
+    fn a_text_with_escapes_and_non_ascii_is_kept_as_is() {
+        let Ok(ClientMessage::Chat { text, .. }) = parse(r#"{"type":"chat","text":"a\u0000\n\"ñ😀"}"#) else {
+            panic!("did not parse");
+        };
+        assert_eq!(text, "a\0\n\"ñ😀");
+    }
+}

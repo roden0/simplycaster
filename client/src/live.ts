@@ -136,7 +136,6 @@ export function createLive(myName: string, send: (to: string, data: string) => v
     peer.pc.close();
     peer.audio.srcObject = null;
     peer.analyser?.disconnect();
-    peer.video = undefined;
     peers.delete(name);
     onChange();
   }
