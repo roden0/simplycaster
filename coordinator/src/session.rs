@@ -50,15 +50,20 @@ pub fn secret_file(data: &Path, name: &str) -> std::io::Result<String> {
 impl Keys {
     pub fn new(secret: &[u8]) -> Keys {
         Keys {
-            encoding: EncodingKey::from_secret(secret),
-            decoding: DecodingKey::from_secret(secret),
+            encoding: EncodingKey::from_secret(secret).expect("the session secret is not empty"),
+            decoding: DecodingKey::from_secret(secret).expect("the session secret is not empty"),
         }
     }
 
     /// The signing key in `data/session.key`, created on first start. Kept on disk so sessions
     /// survive a restart (ADR-0007); delete the file to sign everyone out. Never in a download.
     pub fn load_or_create(data: &Path) -> std::io::Result<Keys> {
-        Ok(Keys::new(secret_file(data, KEY_FILE)?.as_bytes()))
+        let secret = secret_file(data, KEY_FILE)?;
+        if secret.is_empty() {
+            let msg = format!("{KEY_FILE} is empty: delete it to create a new one (signs everyone out)");
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, msg));
+        }
+        Ok(Keys::new(secret.as_bytes()))
     }
 
     pub fn sign(&self, subject: &str, seconds: u64) -> String {
@@ -156,6 +161,8 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let token = Keys::load_or_create(&dir).unwrap().sign("backoffice", 60);
         assert!(Keys::load_or_create(&dir).unwrap().verify(&token).is_some());
+        std::fs::write(dir.join(KEY_FILE), "\n").unwrap();
+        assert!(Keys::load_or_create(&dir).is_err(), "an empty key is refused, not used");
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
