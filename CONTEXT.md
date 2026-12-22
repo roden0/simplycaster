@@ -78,6 +78,10 @@ _Avoid_: Desfase / Offset (el desfase es la diferencia en el inicio)
 Anotación que cada navegador manda cada 2 s mientras graba: cuántas muestras lleva su Pista en ese instante del reloj del Coordinador. Su pendiente mide la deriva del reloj de audio de esa Pista, y con ella se corrige al convertir a FLAC; un salto entre dos marcas señala audio perdido, que se rellena con silencio (ADR-0010).
 _Avoid_: Timestamp, checkpoint
 
+**Cámara** (en: **Camera**):
+Vídeo en directo de un Participante, solo de referencia mientras la Sala está abierta; cada uno enciende la suya y puede dejar de recibir las de los demás. No se graba ni forma parte de ninguna Toma (ADR-0016).
+_Avoid_: Vídeo, webcam, videollamada / Video, webcam, video call
+
 **Chat** (en: **Chat**):
 Mensajes de texto entre los Participantes de una Sala abierta, a toda la Sala o a uno solo. El Coordinador los guarda solo en memoria y desaparecen al cerrar la Sala; no forman parte de ninguna Toma (ADR-0015).
 _Avoid_: Mensajería, comentarios / Messaging, comments
