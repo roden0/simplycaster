@@ -10,7 +10,7 @@ Video-call recordings capture what the network delivered: dropouts, compression 
 - **Live conversation.** Participants hear each other in real time over WebRTC, through a TURN server built into the Coordinator. Each Participant's card shows whether their audio is arriving.
 - **Mute.** Anyone can mute themselves (to cough, say), and the Host can mute or unmute anyone. While muted, nobody hears them and their Track records silence: what is said then is not recorded anywhere.
 - **Chat.** Text to the whole Room or to one Participant, for when a microphone fails or to pass a note to whoever is speaking. It is kept only in the server's memory while the Room is open: never on disk.
-- **Camera.** Anyone can turn on their camera to see each other while talking; it shows on their card and is never recorded. It is kept small and gives way to the audio, and "Disable video" stops receiving the others' cameras on a slow connection.
+- **Camera.** Each Participant can turn their camera on or off with **Start camera** on their card, where the picture appears for everyone (your own one mirrored). It is only for seeing each other: it is never recorded, never stored and never part of a Take. It travels with the live conversation, kept small (about 320×240, 15 fps) and at a lower priority than the audio, so it never affects the Tracks. On a slow connection, **Disable video** in the Participants section stops receiving the others' cameras without turning yours off. Without a live connection (a network that blocks UDP), there is no camera either.
 - **Local recording.** Each browser records its microphone (Opus, in Ogg) and keeps it in the browser's own storage until it is safely on the server.
 - **Progressive, resumable upload.** Audio goes up while you record; if the connection drops, it resumes where it stopped.
 - **Synchronised Tracks.** The Coordinator gives every browser a reference clock, so the Tracks of a Take line up. Clock drift is corrected when converting.
@@ -27,7 +27,7 @@ You need:
 
 - A Linux server with a public IPv4 address and [Docker](https://docs.docker.com/engine/install/) with Compose.
 - A domain whose DNS points to the server. Browsers only record over HTTPS; Caddy gets the certificate automatically.
-- Open ports: TCP 80 and 443 (web), UDP 3478 and 49160-49199 (live conversation).
+- Open ports: TCP 80 and 443 (web), UDP 3478 and 49160-49199 (live conversation and cameras). Connections relayed through TURN carry the cameras too, so budget the server's bandwidth for them.
 
 ```sh
 mkdir simplycaster && cd simplycaster
