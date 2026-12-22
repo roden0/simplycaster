@@ -36,13 +36,10 @@ fn room(state: &AppState, id: &str, who: &SignedIn) -> Result<SharedRoom, Respon
         .ok_or_else(|| StatusCode::NOT_FOUND.into_response())
 }
 
-/// Names are typed by hand: accept capitals, and spaces as dashes ("Prueba Sync" → "prueba-sync").
-fn normalize(name: &str) -> String {
-    name.split_whitespace().collect::<Vec<_>>().join("-").to_lowercase()
-}
-
-/// The slug of a free-text Room name: "Mi programa S01E01 - temática" → "mi-programa-s01e01-tematica".
-/// May be empty or end up invalid; `valid_name` decides.
+/// The slug of a typed name, for a Room or a Participant: "Mi programa S01E01 - temática" →
+/// "mi-programa-s01e01-tematica", "María José" → "maria-jose". Any other symbol only separates
+/// words, so nothing that means something in a path, a URL or HTML gets through. May be empty;
+/// `valid_name` has the last word.
 pub(crate) fn slug(text: &str) -> String {
     let mut out = String::new();
     for c in text.to_lowercase().chars() {
@@ -126,7 +123,7 @@ pub async fn create_room(
     State(state): State<AppState>,
     Json(req): Json<CreateRoom>,
 ) -> Result<Json<RoomView>, Response> {
-    let (display_name, name, host) = (req.name.trim(), slug(&req.name), normalize(&req.host));
+    let (display_name, name, host) = (req.name.trim(), slug(&req.name), slug(&req.host));
     if !crate::room::valid_name(&name) || !valid_display_name(display_name) {
         return Err(error(BackofficeError::InvalidName));
     }
@@ -168,7 +165,7 @@ pub async fn create_invitation(
 ) -> Result<Json<RoomView>, Response> {
     let shared = room(&state, &id, &who)?;
     let mut room = shared.lock().unwrap();
-    room.invite(&normalize(&req.name), Role::Guest).map_err(error)?;
+    room.invite(&slug(&req.name), Role::Guest).map_err(error)?;
     room.save_metadata();
     Ok(Json(room.view()))
 }
@@ -619,6 +616,24 @@ mod tests {
         // Cut at the limit, it does not end in a dash.
         let cut = slug(&format!("{} b", "a".repeat(MAX_SLUG - 1)));
         assert!(cut.len() < MAX_SLUG && crate::room::valid_name(&cut));
+    }
+
+    #[test]
+    fn typed_participant_names_become_safe_ones() {
+        for (typed, name) in [
+            ("María José", "maria-jose"),
+            ("Ana_2", "ana-2"),
+            ("  -luis- ", "luis"),
+            ("José.Luis", "jose-luis"),
+            ("../etc/passwd", "etc-passwd"),
+            ("<script>alert(1)</script>", "script-alert-1-script"),
+            ("ana\0\n", "ana"),
+            ("--", ""),
+        ] {
+            let slug = slug(typed);
+            assert_eq!(slug, name, "{typed:?}");
+            assert!(slug.is_empty() || crate::room::valid_name(&slug), "{typed:?}");
+        }
     }
 
     #[tokio::test]

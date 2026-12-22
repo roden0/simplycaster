@@ -765,12 +765,13 @@ fn chat_visible_to(msg: &ServerMessage, name: &str) -> bool {
         if from == name || to.as_deref().is_none_or(|to| to == name))
 }
 
-/// Fixed names end up in file names: lowercase letters, digits and `-` only.
+/// Fixed names end up in file names and URLs: lowercase letters, digits and single `-` between them,
+/// starting and ending with a letter or digit ("ana", "maria-jose"; never "-", "a--b" or "-ana").
 pub(crate) fn valid_name(name: &str) -> bool {
+    let alnum = |c: u8| c.is_ascii_lowercase() || c.is_ascii_digit();
     (1..=40).contains(&name.len())
-        && name
-            .bytes()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+        && name.bytes().all(|c| alnum(c) || c == b'-')
+        && name.split('-').all(|word| !word.is_empty())
 }
 
 /// File stem of a Track part: `<room>_t01_ana`, then `<room>_t01_ana_p2`… after reconnecting.
@@ -1750,7 +1751,9 @@ mod tests {
         assert!(valid_name(&"x".repeat(40)));
         assert!(valid_name("0"));
         assert!(valid_name("a-1"));
-        for bad in [" ", "ana ", "ñ", "ana\n", "a.b", "a/b", "ANA", "é", "\0"] {
+        for bad in [
+            " ", "ana ", "ñ", "ana\n", "a.b", "a/b", "ANA", "é", "\0", "-", "--", "-ana", "ana-", "a--b",
+        ] {
             assert!(!valid_name(bad), "{bad:?}");
         }
     }

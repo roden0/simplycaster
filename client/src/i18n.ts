@@ -265,7 +265,7 @@ const en = {
   hostName: "Host name",
   createRoom: "Create Room",
   nameHint:
-    "Name it however helps you organize, for example “My show S01E01 - topic”. The file names use a short label made from it. The Host name takes letters, digits and dashes.",
+    "Name it however helps you organize, for example “My show S01E01 - topic”. The file names use a short label made from it. Participant names get one too: “María José” becomes “maria-jose”.",
   rooms: "Rooms",
   noRooms: "No Rooms yet.",
   refresh: "Refresh",
@@ -315,7 +315,7 @@ const en = {
   errorInvalidName:
     "That name is not valid: it needs some letters or digits.",
   errorInvalidParticipantName:
-    "That Participant name is not valid: use only letters, digits and dashes (up to 40).",
+    "That Participant name is not valid: it needs some letters or digits.",
   errorNameTaken: "That name is already in this Room.",
   errorRoomFull: "A Room holds at most {max} Participants.",
   errorRecording: "A Take is being recorded: stop it before closing the Room.",
