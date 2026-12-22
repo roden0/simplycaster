@@ -23,6 +23,8 @@ The server (the *Coordinator*, one Rust binary) only coordinates connections, ke
 
 ## Run your own instance
 
+Step by step, with the checks and gotchas of each step (written so an AI agent with shell access can follow it too): [INSTALLATION.md](INSTALLATION.md). In short:
+
 You need:
 
 - A Linux server with a public IPv4 address and [Docker](https://docs.docker.com/engine/install/) with Compose.
