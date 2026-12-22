@@ -43,8 +43,9 @@ test("timers survive fractions, huge values and bad numbers", () => {
   assert.equal(clockTime(1500.7), "0:00:01");
 });
 
-test("a timer given NaN or Infinity does not claim a time", { todo: "clockTime(NaN) prints NaN:NaN:NaN" }, () => {
+test("a timer given NaN or Infinity does not claim a time", () => {
   assert.equal(clockTime(NaN), "0:00:00");
+  assert.equal(clockTime(Infinity), "0:00:00");
 });
 
 test("joining exactly at the lead boundary is not late; a negative clock offset moves T later", () => {

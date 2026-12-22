@@ -98,7 +98,7 @@ async fn handle_socket(socket: WebSocket, name: String, shared: SharedRoom, ice_
                     coordinator_time: now_ms(),
                 });
             }
-            msg => shared.lock().unwrap().on_message(&name, role, msg),
+            msg => shared.lock().unwrap().on_message_from(conn_id, &name, role, msg),
         }
     }
 

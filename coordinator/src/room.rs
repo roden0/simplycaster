@@ -367,6 +367,16 @@ impl Room {
         }
     }
 
+    /// A message from connection `conn_id`. Ignored unless it is the Participant's current connection:
+    /// a replaced socket's late message, or one read after disconnecting, must not change anything.
+    pub(crate) fn on_message_from(&mut self, conn_id: u64, name: &str, role: Role, msg: ClientMessage) {
+        if self.find(name).and_then(|p| p.conn.as_ref()).map(|(id, _)| *id) != Some(conn_id) {
+            eprintln!("{} {name}: ignoring a message from a stale connection", self.id);
+            return;
+        }
+        self.on_message(name, role, msg);
+    }
+
     /// What a message from a connected Participant does. `Ping` is answered by the socket itself.
     pub(crate) fn on_message(&mut self, name: &str, role: Role, msg: ClientMessage) {
         match msg {
@@ -392,6 +402,10 @@ impl Room {
                 self.broadcast_roster();
             }
             ClientMessage::Chat { to, text } => {
+                // Closed: the Chat is gone (ADR-0015), so nothing new is kept.
+                if self.closed {
+                    return;
+                }
                 let text = text.trim();
                 let to_ok = to
                     .as_ref()
@@ -1283,23 +1297,35 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "FINDING: room.rs on_message accepts Camera from a Participant with no live connection"]
+    fn a_replaced_connection_cannot_turn_the_camera_back_on() {
+        let (mut room, _host, _ana) = connected_room();
+        let old = room.find("ana").unwrap().conn.as_ref().unwrap().0;
+        let (tx, _inbox) = mpsc::unbounded_channel();
+        let (new, _) = room.connect("ana", tx, vec![]);
+        room.on_message_from(old, "ana", Role::Guest, ClientMessage::Camera { on: true });
+        assert!(!camera(&mut room, "ana"), "the old socket's late message is ignored");
+        room.on_message_from(new, "ana", Role::Guest, ClientMessage::Camera { on: true });
+        assert!(camera(&mut room, "ana"));
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
     fn a_disconnected_participant_cannot_turn_the_camera_on() {
         let (mut room, _host, _ana) = connected_room();
         let id = room.find("ana").unwrap().conn.as_ref().unwrap().0;
         room.disconnect("ana", id);
-        room.on_message("ana", Role::Guest, ClientMessage::Camera { on: true });
+        room.on_message_from(id, "ana", Role::Guest, ClientMessage::Camera { on: true });
         assert!(!camera(&mut room, "ana"), "a Disconnected card must not show a camera");
         std::fs::remove_dir_all(&room.dir).unwrap();
     }
 
     #[test]
-    #[ignore = "FINDING: room.rs on_message accepts MicStatus from a Participant with no live connection"]
     fn a_disconnected_participant_cannot_report_a_mic_problem() {
         let (mut room, _host, _ana) = connected_room();
         let id = room.find("ana").unwrap().conn.as_ref().unwrap().0;
         room.disconnect("ana", id);
-        room.on_message(
+        room.on_message_from(
+            id,
             "ana",
             Role::Guest,
             ClientMessage::MicStatus {
@@ -1551,7 +1577,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "FINDING: room.rs Chat is accepted after close(), so text lives on in memory after the Room is closed (ADR-0015 says it goes when the Room closes)"]
     fn nothing_is_kept_when_chatting_in_a_closed_room() {
         let (mut room, _host, _ana) = connected_room();
         room.close().unwrap();
