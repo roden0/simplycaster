@@ -138,6 +138,10 @@ let catchingUp = false;
 let mutedBy: string | undefined;
 /** This Participant's Camera while it is on (ADR-0016). */
 let camera: MediaStreamTrack | undefined;
+/** Waiting for the camera permission: a second click must not open a second camera. */
+let cameraStarting = false;
+/** The Room's WebSocket is open: the Camera only goes on, and stays on, while it is (ADR-0016). */
+let online = false;
 /** One element per Participant, kept across roster renders so the picture does not restart. */
 const videos = new Map<string, HTMLVideoElement>();
 /** "Disable video" in the Participants card: stop receiving the others' Cameras. Local, never stored. */
@@ -220,6 +224,7 @@ async function connect(invite: string) {
 
   ws.onopen = () => {
     opened = true;
+    online = true;
     // The Coordinator forgets the microphone status on reconnect: tell it again.
     sentMicProblem = undefined;
     refreshMicProblem();
@@ -246,8 +251,6 @@ async function connect(invite: string) {
         live.setIceServers(msg.iceServers);
         if (recorder) live.setTrack(recorder.micTrack());
         cameraNote.before(videoToggle);
-        // The Coordinator turns the Camera off on every new connection: a reconnection keeps it on.
-        if (camera) send({ type: "camera", on: true });
         if (isHost) renderHostControls();
         break;
       case "pong":
@@ -316,6 +319,9 @@ async function connect(invite: string) {
 
   ws.onclose = () => {
     clearInterval(resync);
+    online = false;
+    // The Coordinator already shows it off: stop it here too, not sending on while offline.
+    stopCamera();
     // The Coordinator rejects unknown invitations before the upgrade, so the socket never opens.
     if (!opened) return invalidInvitation();
     // Reconnecting would only take the Invitation back from the other window, or find it expired.
@@ -328,6 +334,9 @@ async function connect(invite: string) {
 function renderRoster(participants: ParticipantView[]) {
   // Only while it changes something: someone else's Camera is on, or video is already disabled.
   videoToggle.hidden = receiveVideo && !participants.some((p) => p.camera && p.name !== myName);
+  // Rebuilt on every change: keep keyboard focus on the button that had it.
+  const focused = (document.activeElement as HTMLElement | null)?.dataset.key;
+  const shown = new Set<string>();
   rosterList.replaceChildren(
     ...participants.map((p) => {
       const connected = p.status === "connected";
@@ -358,7 +367,10 @@ function renderRoster(participants: ParticipantView[]) {
         item.append(meter);
       }
       const video = connected && p.camera ? cameraOf(p.name) : undefined;
-      if (video) item.append(video);
+      if (video) {
+        item.append(video);
+        shown.add(p.name);
+      }
       if (p.micProblem) {
         const problem = el("p", t("micProblemEntry", { problem: t(MIC_PROBLEM_LABEL[p.micProblem]) }));
         problem.className = "warn";
@@ -371,12 +383,14 @@ function renderRoster(participants: ParticipantView[]) {
       if (p.name === myName || isHost) {
         const muted = !!p.mutedBy;
         const toggle = el("button", t(muted ? "unmute" : "mute"));
+        toggle.dataset.key = `mute:${p.name}`;
         if (muted) toggle.dataset.state = "cut";
         toggle.onclick = () => send({ type: "mute", name: p.name, muted: !muted });
         controls.append(toggle);
       }
       if (p.name === myName) {
         const toggle = el("button", t(camera ? "stopCamera" : "startCamera"));
+        toggle.dataset.key = "camera";
         if (camera) toggle.dataset.state = "on";
         toggle.onclick = () => (camera ? stopCamera() : startCamera());
         controls.append(toggle);
@@ -385,6 +399,13 @@ function renderRoster(participants: ParticipantView[]) {
       return item;
     }),
   );
+  if (focused) rosterList.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`)?.focus();
+  // A picture no card shows any more (Camera off, Participant gone) lets go of its stream.
+  for (const [name, video] of videos) {
+    if (shown.has(name)) continue;
+    video.srcObject = null;
+    videos.delete(name);
+  }
 }
 
 /** The picture for a card: mine from the camera, mirrored; theirs if it arrives and video is enabled. */
@@ -410,17 +431,28 @@ function cameraOf(name: string): HTMLVideoElement | undefined {
 
 /** Turns the Camera on (ADR-0016): small and slow, so it never competes with the audio. */
 async function startCamera() {
+  if (camera || cameraStarting) return;
+  cameraStarting = true;
   cameraNote.textContent = "";
+  let track: MediaStreamTrack;
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
       video: { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 15, max: 15 } },
     });
-    camera = stream.getVideoTracks()[0];
-    camera.onended = () => stopCamera();
+    track = stream.getVideoTracks()[0];
   } catch (e) {
     cameraNote.textContent = t("cameraError", { error: (e as Error).name });
     return;
+  } finally {
+    cameraStarting = false;
   }
+  // The Room ended, or the connection dropped, while the browser asked for permission.
+  if (ended || !online) {
+    track.stop();
+    return;
+  }
+  camera = track;
+  camera.onended = () => stopCamera();
   live?.setCamera(camera);
   send({ type: "camera", on: true });
   renderRoster(lastRoster);
