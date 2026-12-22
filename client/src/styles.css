@@ -719,6 +719,25 @@ ul.plain.roster li {
   margin-top: 0.5rem;
 }
 
+/* Camera (ADR-0016): a reference picture in the card, mine mirrored like a mirror */
+.roster video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  margin-top: 0.5rem;
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.roster video.mirror {
+  transform: scaleX(-1);
+}
+
+.roster button + button {
+  margin-left: 0.5rem;
+}
+
 /* Room and Chat: side by side on wide screens, the Chat sticking to the right */
 .studio {
   display: grid;

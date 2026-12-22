@@ -20,4 +20,8 @@ syncing: boolean, micProblem: MicProblem | null,
  * Who muted this Participant (themselves or the Host); `None` when not Muted (ADR-0014).
  * Their browser silences both the live conversation and their Track while it is set.
  */
-mutedBy: string | null, };
+mutedBy: string | null, 
+/**
+ * This Participant's Camera is on (ADR-0016). Off on every new connection.
+ */
+camera: boolean, };

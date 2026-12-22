@@ -86,7 +86,9 @@ const calibrationRow = el("div");
 const micCard = card(t("yourMicrophone"), headphonesNote, micRow, meterRow, calibrationRow);
 const rosterList = el("ul");
 rosterList.className = "plain roster";
-const rosterCard = card(t("participants"), rosterList);
+const cameraNote = el("p");
+cameraNote.setAttribute("role", "alert");
+const rosterCard = card(t("participants"), cameraNote, rosterList);
 rosterCard.classList.add("people");
 const takesList = el("div");
 takesList.className = "takes";
@@ -133,6 +135,23 @@ let lastRoster: ParticipantView[] = [];
 let catchingUp = false;
 /** Who muted this Participant, from the roster (ADR-0014); undefined when not Muted. */
 let mutedBy: string | undefined;
+/** This Participant's Camera while it is on (ADR-0016). */
+let camera: MediaStreamTrack | undefined;
+/** One element per Participant, kept across roster renders so the picture does not restart. */
+const videos = new Map<string, HTMLVideoElement>();
+/** "Disable video" in the header: stop receiving the others' Cameras. Local, never stored. */
+let receiveVideo = true;
+const videoToggle = el("button");
+function showVideoToggle() {
+  videoToggle.textContent = t(receiveVideo ? "disableVideo" : "enableVideo");
+}
+showVideoToggle();
+videoToggle.onclick = () => {
+  receiveVideo = !receiveVideo;
+  showVideoToggle();
+  live?.setReceiveVideo(receiveVideo);
+  renderRoster(lastRoster);
+};
 
 if (!invite) {
   status.textContent = t("noInvitation");
@@ -223,6 +242,9 @@ async function connect(invite: string) {
         );
         live.setIceServers(msg.iceServers);
         if (recorder) live.setTrack(recorder.micTrack());
+        bar.append(videoToggle);
+        // The Coordinator turns the Camera off on every new connection: a reconnection keeps it on.
+        if (camera) send({ type: "camera", on: true });
         if (isHost) renderHostControls();
         break;
       case "pong":
@@ -268,6 +290,7 @@ async function connect(invite: string) {
         break;
       case "replaced":
         ended = true;
+        stopCamera();
         live?.leave();
         status.textContent = t("openedElsewhere");
         break;
@@ -277,6 +300,7 @@ async function connect(invite: string) {
       case "roomClosed":
         ended = true;
         chat.close();
+        stopCamera();
         live?.leave();
         takeControls.replaceChildren();
         status.textContent = t("roomClosed");
@@ -328,6 +352,8 @@ function renderRoster(participants: ParticipantView[]) {
         meter.setAttribute("aria-label", t("signalOf", { name: p.name }));
         item.append(meter);
       }
+      const video = connected && p.camera ? cameraOf(p.name) : undefined;
+      if (video) item.append(video);
       if (p.micProblem) {
         const problem = el("p", t("micProblemEntry", { problem: t(MIC_PROBLEM_LABEL[p.micProblem]) }));
         problem.className = "warn";
@@ -342,9 +368,64 @@ function renderRoster(participants: ParticipantView[]) {
         toggle.onclick = () => send({ type: "mute", name: p.name, muted: !muted });
         item.append(toggle);
       }
+      if (p.name === myName) {
+        const toggle = el("button", t(camera ? "stopCamera" : "startCamera"));
+        toggle.setAttribute("aria-pressed", String(!!camera));
+        toggle.onclick = () => (camera ? stopCamera() : startCamera());
+        item.append(toggle);
+      }
       return item;
     }),
   );
+}
+
+/** The picture for a card: mine from the camera, mirrored; theirs if it arrives and video is enabled. */
+function cameraOf(name: string): HTMLVideoElement | undefined {
+  const stream = name === myName ? camera && new MediaStream([camera]) : receiveVideo ? live?.video(name) : undefined;
+  if (!stream) return undefined;
+  let video = videos.get(name);
+  if (!video) {
+    video = el("video");
+    video.muted = true;
+    video.autoplay = true;
+    video.playsInline = true;
+    video.setAttribute("aria-label", t("cameraOf", { name }));
+    if (name === myName) video.classList.add("mirror");
+    videos.set(name, video);
+  }
+  const current = video.srcObject as MediaStream | null;
+  if (current?.getTracks()[0] !== stream.getTracks()[0]) video.srcObject = stream;
+  // Out of the page (Camera off, video disabled) the browser paused it, and autoplay does not resume.
+  if (video.paused) video.play().catch(() => {});
+  return video;
+}
+
+/** Turns the Camera on (ADR-0016): small and slow, so it never competes with the audio. */
+async function startCamera() {
+  cameraNote.textContent = "";
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 15, max: 15 } },
+    });
+    camera = stream.getVideoTracks()[0];
+    camera.onended = () => stopCamera();
+  } catch (e) {
+    cameraNote.textContent = t("cameraError", { error: (e as Error).name });
+    return;
+  }
+  live?.setCamera(camera);
+  send({ type: "camera", on: true });
+  renderRoster(lastRoster);
+}
+
+function stopCamera() {
+  if (!camera) return;
+  camera.onended = null;
+  camera.stop();
+  camera = undefined;
+  live?.setCamera(undefined);
+  send({ type: "camera", on: false });
+  renderRoster(lastRoster);
 }
 
 /** Fills every card's signal meter; one loop for all, so a new roster needs nothing more. */

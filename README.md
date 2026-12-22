@@ -10,6 +10,7 @@ Video-call recordings capture what the network delivered: dropouts, compression 
 - **Live conversation.** Participants hear each other in real time over WebRTC, through a TURN server built into the Coordinator. Each Participant's card shows whether their audio is arriving.
 - **Mute.** Anyone can mute themselves (to cough, say), and the Host can mute or unmute anyone. While muted, nobody hears them and their Track records silence: what is said then is not recorded anywhere.
 - **Chat.** Text to the whole Room or to one Participant, for when a microphone fails or to pass a note to whoever is speaking. It is kept only in the server's memory while the Room is open: never on disk.
+- **Camera.** Anyone can turn on their camera to see each other while talking; it shows on their card and is never recorded. It is kept small and gives way to the audio, and "Disable video" stops receiving the others' cameras on a slow connection.
 - **Local recording.** Each browser records its microphone (Opus, in Ogg) and keeps it in the browser's own storage until it is safely on the server.
 - **Progressive, resumable upload.** Audio goes up while you record; if the connection drops, it resumes where it stopped.
 - **Synchronised Tracks.** The Coordinator gives every browser a reference clock, so the Tracks of a Take line up. Clock drift is corrected when converting.
