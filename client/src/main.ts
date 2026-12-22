@@ -142,10 +142,10 @@ const videos = new Map<string, HTMLVideoElement>();
 /** "Disable video" in the Participants card: stop receiving the others' Cameras. Local, never stored. */
 let receiveVideo = true;
 const videoToggle = el("button");
-videoToggle.className = "video-toggle";
 function showVideoToggle() {
   videoToggle.textContent = t(receiveVideo ? "disableVideo" : "enableVideo");
-  videoToggle.setAttribute("aria-pressed", String(!receiveVideo));
+  if (receiveVideo) delete videoToggle.dataset.state;
+  else videoToggle.dataset.state = "cut";
 }
 showVideoToggle();
 videoToggle.onclick = () => {
@@ -366,13 +366,13 @@ function renderRoster(participants: ParticipantView[]) {
       if (p.name === myName || isHost) {
         const muted = !!p.mutedBy;
         const toggle = el("button", t(muted ? "unmute" : "mute"));
-        toggle.setAttribute("aria-pressed", String(muted));
+        if (muted) toggle.dataset.state = "cut";
         toggle.onclick = () => send({ type: "mute", name: p.name, muted: !muted });
         item.append(toggle);
       }
       if (p.name === myName) {
         const toggle = el("button", t(camera ? "stopCamera" : "startCamera"));
-        toggle.setAttribute("aria-pressed", String(!!camera));
+        if (camera) toggle.dataset.state = "on";
         toggle.onclick = () => (camera ? stopCamera() : startCamera());
         item.append(toggle);
       }
