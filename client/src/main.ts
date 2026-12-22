@@ -142,8 +142,10 @@ const videos = new Map<string, HTMLVideoElement>();
 /** "Disable video" in the Participants card: stop receiving the others' Cameras. Local, never stored. */
 let receiveVideo = true;
 const videoToggle = el("button");
+videoToggle.className = "video-toggle";
 function showVideoToggle() {
   videoToggle.textContent = t(receiveVideo ? "disableVideo" : "enableVideo");
+  videoToggle.setAttribute("aria-pressed", String(!receiveVideo));
 }
 showVideoToggle();
 videoToggle.onclick = () => {

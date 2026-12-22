@@ -739,6 +739,17 @@ ul.plain.roster li {
   margin-bottom: 0.75rem;
 }
 
+/* Video disabled: a state that lasts, so it looks pressed, with a symbol and not colour alone */
+.video-toggle[aria-pressed="true"] {
+  color: var(--warn-text);
+  background: var(--warn-bg);
+  border-color: var(--warn-text);
+}
+
+.video-toggle[aria-pressed="true"]::before {
+  content: "✕ ";
+}
+
 .roster button + button {
   margin-left: 0.5rem;
 }
