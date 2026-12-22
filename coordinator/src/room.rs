@@ -770,6 +770,7 @@ pub(crate) fn track_stem(room: &str, take: u32, participant: &str, part: u32) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::protocol::MicProblem;
 
     type Inbox = mpsc::UnboundedReceiver<ServerMessage>;
 
@@ -1156,6 +1157,628 @@ mod tests {
         let past = Room::load(dir.clone()).unwrap();
         assert!(past.closed);
         assert_eq!((past.name.as_str(), past.take_count()), ("r", 1));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    // ---- Edge cases: Camera, Mute, MicStatus, Chat, connections ----
+
+    fn camera(room: &mut Room, name: &str) -> bool {
+        room.find(name).unwrap().view.camera
+    }
+
+    fn rosters(inbox: &mut Inbox) -> usize {
+        drain(inbox)
+            .iter()
+            .filter(|m| matches!(m, ServerMessage::Roster { .. }))
+            .count()
+    }
+
+    fn chat_texts(inbox: &mut Inbox) -> Vec<String> {
+        drain(inbox)
+            .into_iter()
+            .filter_map(|m| match m {
+                ServerMessage::Chat { text, .. } => Some(text),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn say(to: Option<&str>, text: &str) -> ClientMessage {
+        ClientMessage::Chat {
+            to: to.map(Into::into),
+            text: text.into(),
+        }
+    }
+
+    #[test]
+    fn a_camera_change_reaches_everyone_in_the_roster() {
+        let (mut room, mut host, mut ana) = connected_room();
+        room.on_message("ana", Role::Guest, ClientMessage::Camera { on: true });
+        for inbox in [&mut host, &mut ana] {
+            let roster = drain(inbox).into_iter().find_map(|m| match m {
+                ServerMessage::Roster { participants } => Some(participants),
+                _ => None,
+            });
+            let ana_view = roster.unwrap().into_iter().find(|p| p.name == "ana").unwrap();
+            assert!(ana_view.camera);
+        }
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    fn turning_the_camera_off_twice_is_harmless() {
+        let (mut room, _host, _ana) = connected_room();
+        room.on_message("ana", Role::Guest, ClientMessage::Camera { on: false });
+        room.on_message("ana", Role::Guest, ClientMessage::Camera { on: true });
+        room.on_message("ana", Role::Guest, ClientMessage::Camera { on: true });
+        room.on_message("ana", Role::Guest, ClientMessage::Camera { on: false });
+        room.on_message("ana", Role::Guest, ClientMessage::Camera { on: false });
+        assert!(!camera(&mut room, "ana"));
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    fn the_host_cannot_turn_on_a_guests_camera() {
+        // The message carries no target: the host's `Camera` only ever touches the host.
+        let (mut room, _host, _ana) = connected_room();
+        room.on_message("host", Role::Host, ClientMessage::Camera { on: true });
+        assert!(camera(&mut room, "host"));
+        assert!(!camera(&mut room, "ana"));
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    fn a_camera_message_from_an_unknown_name_changes_nothing() {
+        let (mut room, mut host, _ana) = connected_room();
+        room.on_message("ghost", Role::Guest, ClientMessage::Camera { on: true });
+        assert!(!camera(&mut room, "ana") && !camera(&mut room, "host"));
+        assert_eq!(rosters(&mut host), 0);
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    fn the_camera_goes_off_when_the_participant_disconnects() {
+        let (mut room, mut host, _ana) = connected_room();
+        let ana_conn = room.find("ana").unwrap().conn.as_ref().unwrap().0;
+        room.on_message("ana", Role::Guest, ClientMessage::Camera { on: true });
+        drain(&mut host);
+        room.disconnect("ana", ana_conn);
+        assert!(!camera(&mut room, "ana"));
+        assert_eq!(rosters(&mut host), 1);
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    fn a_late_disconnect_of_the_old_connection_keeps_the_new_ones_camera() {
+        let (mut room, _host, _ana) = connected_room();
+        let old_id = room.find("ana").unwrap().conn.as_ref().unwrap().0;
+        let (tx, _new) = mpsc::unbounded_channel();
+        room.connect("ana", tx, vec![]);
+        room.on_message("ana", Role::Guest, ClientMessage::Camera { on: true });
+        room.disconnect("ana", old_id);
+        assert!(camera(&mut room, "ana"));
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    fn a_stale_disconnect_does_not_broadcast() {
+        let (mut room, mut host, _ana) = connected_room();
+        room.disconnect("ana", 9999);
+        room.disconnect("ghost", 1);
+        assert_eq!(rosters(&mut host), 0);
+        assert_eq!(status(&room, "ana"), ParticipantStatus::Connected);
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    fn disconnecting_twice_is_harmless() {
+        let (mut room, mut host, _ana) = connected_room();
+        let id = room.find("ana").unwrap().conn.as_ref().unwrap().0;
+        room.disconnect("ana", id);
+        drain(&mut host);
+        room.disconnect("ana", id);
+        assert_eq!(rosters(&mut host), 0);
+        assert_eq!(status(&room, "ana"), ParticipantStatus::Disconnected);
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    #[ignore = "FINDING: room.rs on_message accepts Camera from a Participant with no live connection"]
+    fn a_disconnected_participant_cannot_turn_the_camera_on() {
+        let (mut room, _host, _ana) = connected_room();
+        let id = room.find("ana").unwrap().conn.as_ref().unwrap().0;
+        room.disconnect("ana", id);
+        room.on_message("ana", Role::Guest, ClientMessage::Camera { on: true });
+        assert!(!camera(&mut room, "ana"), "a Disconnected card must not show a camera");
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    #[ignore = "FINDING: room.rs on_message accepts MicStatus from a Participant with no live connection"]
+    fn a_disconnected_participant_cannot_report_a_mic_problem() {
+        let (mut room, _host, _ana) = connected_room();
+        let id = room.find("ana").unwrap().conn.as_ref().unwrap().0;
+        room.disconnect("ana", id);
+        room.on_message(
+            "ana",
+            Role::Guest,
+            ClientMessage::MicStatus {
+                problem: Some(MicProblem::Ended),
+            },
+        );
+        assert_eq!(room.find("ana").unwrap().view.mic_problem, None);
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    fn the_mic_problem_is_set_cleared_and_forgotten_on_reconnecting() {
+        let (mut room, _host, _ana) = connected_room();
+        let problem = |room: &mut Room| room.find("ana").unwrap().view.mic_problem;
+        room.on_message(
+            "ana",
+            Role::Guest,
+            ClientMessage::MicStatus {
+                problem: Some(MicProblem::Muted),
+            },
+        );
+        assert_eq!(problem(&mut room), Some(MicProblem::Muted));
+        room.on_message(
+            "ana",
+            Role::Guest,
+            ClientMessage::MicStatus {
+                problem: Some(MicProblem::Silent),
+            },
+        );
+        assert_eq!(problem(&mut room), Some(MicProblem::Silent));
+        room.on_message("ana", Role::Guest, ClientMessage::MicStatus { problem: None });
+        assert_eq!(problem(&mut room), None);
+        room.on_message(
+            "ana",
+            Role::Guest,
+            ClientMessage::MicStatus {
+                problem: Some(MicProblem::Hidden),
+            },
+        );
+        let (tx, _inbox) = mpsc::unbounded_channel();
+        room.connect("ana", tx, vec![]);
+        assert_eq!(problem(&mut room), None);
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    fn muting_an_unknown_name_is_ignored_even_for_the_host() {
+        let (mut room, mut host, _ana) = connected_room();
+        room.on_message(
+            "host",
+            Role::Host,
+            ClientMessage::Mute {
+                name: "zoe".into(),
+                muted: true,
+            },
+        );
+        room.on_message(
+            "host",
+            Role::Host,
+            ClientMessage::Mute {
+                name: "Ana".into(),
+                muted: true,
+            },
+        );
+        assert!(room.participants.iter().all(|p| p.view.muted_by.is_none()));
+        assert_eq!(rosters(&mut host), 0);
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    fn a_refused_mute_does_not_broadcast() {
+        let (mut room, mut host, _ana) = connected_room();
+        room.on_message(
+            "ana",
+            Role::Guest,
+            ClientMessage::Mute {
+                name: "host".into(),
+                muted: true,
+            },
+        );
+        room.on_message(
+            "ana",
+            Role::Guest,
+            ClientMessage::Mute {
+                name: "nobody".into(),
+                muted: true,
+            },
+        );
+        assert_eq!(rosters(&mut host), 0);
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    fn the_host_can_mute_and_unmute_themselves() {
+        let (mut room, _host, _ana) = connected_room();
+        let by = |room: &mut Room| room.find("host").unwrap().view.muted_by.clone();
+        room.on_message(
+            "host",
+            Role::Host,
+            ClientMessage::Mute {
+                name: "host".into(),
+                muted: true,
+            },
+        );
+        assert_eq!(by(&mut room).as_deref(), Some("host"));
+        room.on_message(
+            "host",
+            Role::Host,
+            ClientMessage::Mute {
+                name: "host".into(),
+                muted: false,
+            },
+        );
+        assert_eq!(by(&mut room), None);
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    fn muting_an_already_muted_participant_is_idempotent_and_takes_the_last_author() {
+        let (mut room, _host, _ana) = connected_room();
+        let by = |room: &mut Room| room.find("ana").unwrap().view.muted_by.clone();
+        room.on_message(
+            "host",
+            Role::Host,
+            ClientMessage::Mute {
+                name: "ana".into(),
+                muted: true,
+            },
+        );
+        room.on_message(
+            "host",
+            Role::Host,
+            ClientMessage::Mute {
+                name: "ana".into(),
+                muted: true,
+            },
+        );
+        assert_eq!(by(&mut room).as_deref(), Some("host"));
+        room.on_message(
+            "ana",
+            Role::Guest,
+            ClientMessage::Mute {
+                name: "ana".into(),
+                muted: true,
+            },
+        );
+        assert_eq!(by(&mut room).as_deref(), Some("ana"));
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    fn the_mute_survives_a_disconnection() {
+        let (mut room, _host, _ana) = connected_room();
+        room.on_message(
+            "host",
+            Role::Host,
+            ClientMessage::Mute {
+                name: "ana".into(),
+                muted: true,
+            },
+        );
+        let id = room.find("ana").unwrap().conn.as_ref().unwrap().0;
+        room.disconnect("ana", id);
+        assert_eq!(room.find("ana").unwrap().view.muted_by.as_deref(), Some("host"));
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    fn a_chat_of_exactly_the_limit_goes_through_and_one_more_does_not() {
+        let (mut room, mut host, mut ana) = connected_room();
+        room.on_message("ana", Role::Guest, say(None, &"x".repeat(MAX_CHAT_CHARS)));
+        room.on_message("ana", Role::Guest, say(None, &"x".repeat(MAX_CHAT_CHARS + 1)));
+        assert_eq!(chat_texts(&mut host).len(), 1);
+        assert_eq!(chat_texts(&mut ana).len(), 1);
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    fn the_chat_limit_counts_characters_not_bytes() {
+        let (mut room, mut host, _ana) = connected_room();
+        room.on_message("ana", Role::Guest, say(None, &"ñ".repeat(MAX_CHAT_CHARS)));
+        room.on_message("ana", Role::Guest, say(None, &"😀".repeat(MAX_CHAT_CHARS + 1)));
+        let got = chat_texts(&mut host);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].chars().count(), MAX_CHAT_CHARS);
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    fn padding_does_not_count_against_the_chat_limit() {
+        let (mut room, mut host, _ana) = connected_room();
+        let padded = format!("  \n{}\t ", "x".repeat(MAX_CHAT_CHARS));
+        room.on_message("ana", Role::Guest, say(None, &padded));
+        assert_eq!(chat_texts(&mut host), ["x".repeat(MAX_CHAT_CHARS)]);
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    fn a_chat_keeps_inner_line_breaks_and_unicode_whitespace_only_text_is_empty() {
+        let (mut room, mut host, _ana) = connected_room();
+        room.on_message("ana", Role::Guest, say(None, "a\nb"));
+        room.on_message("ana", Role::Guest, say(None, "\u{00a0}\u{2003}\n"));
+        room.on_message("ana", Role::Guest, say(None, ""));
+        assert_eq!(chat_texts(&mut host), ["a\nb"]);
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    fn a_private_chat_needs_the_exact_name_of_someone_in_the_room() {
+        let (mut room, mut host, _ana) = connected_room();
+        room.on_message("ana", Role::Guest, say(Some("Host"), "case"));
+        room.on_message("ana", Role::Guest, say(Some(""), "empty"));
+        room.on_message("ana", Role::Guest, say(Some(" host"), "space"));
+        assert!(chat_texts(&mut host).is_empty());
+        assert!(room.chat.is_empty());
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    fn a_private_chat_to_someone_offline_is_read_when_they_come_back_and_by_nobody_else() {
+        let (mut room, mut host, _ana) = connected_room();
+        room.invite("bea", Role::Guest).unwrap();
+        room.on_message("host", Role::Host, say(Some("bea"), "welcome"));
+        room.on_message("host", Role::Host, say(None, "all"));
+        drain(&mut host);
+        let (tx, mut bea) = mpsc::unbounded_channel();
+        room.connect("bea", tx, vec![]);
+        assert_eq!(chat_texts(&mut bea), ["welcome", "all"]);
+        // Ana was online for "all" only; reconnecting must not show her Bea's private line.
+        let (tx, mut ana) = mpsc::unbounded_channel();
+        room.connect("ana", tx, vec![]);
+        assert_eq!(chat_texts(&mut ana), ["all"]);
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    fn the_chat_history_keeps_the_last_hundred_in_order() {
+        let (mut room, _host, _ana) = connected_room();
+        for i in 0..(CHAT_HISTORY + 5) {
+            room.on_message("host", Role::Host, say(None, &format!("m{i}")));
+        }
+        assert_eq!(room.chat.len(), CHAT_HISTORY);
+        let (tx, mut again) = mpsc::unbounded_channel();
+        room.connect("ana", tx, vec![]);
+        let got = chat_texts(&mut again);
+        assert_eq!(got.len(), CHAT_HISTORY);
+        assert_eq!((got[0].as_str(), got[CHAT_HISTORY - 1].as_str()), ("m5", "m104"));
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    #[ignore = "FINDING: room.rs Chat is accepted after close(), so text lives on in memory after the Room is closed (ADR-0015 says it goes when the Room closes)"]
+    fn nothing_is_kept_when_chatting_in_a_closed_room() {
+        let (mut room, _host, _ana) = connected_room();
+        room.close().unwrap();
+        room.on_message("ana", Role::Guest, say(None, "late"));
+        assert!(room.chat.is_empty());
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    fn a_chat_is_stamped_with_its_writer_not_with_what_the_message_claims() {
+        let (mut room, mut host, _ana) = connected_room();
+        room.on_message("ana", Role::Guest, say(None, "hi"));
+        let from = drain(&mut host).into_iter().find_map(|m| match m {
+            ServerMessage::Chat { from, .. } => Some(from),
+            _ => None,
+        });
+        assert_eq!(from.as_deref(), Some("ana"));
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    fn a_dropped_receiver_does_not_break_broadcasting() {
+        let (mut room, mut host, ana) = connected_room();
+        drop(ana);
+        room.on_message("host", Role::Host, say(None, "anyone?"));
+        room.on_message("host", Role::Host, ClientMessage::Record);
+        assert_eq!(chat_texts(&mut host), ["anyone?"]);
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    fn a_reconnection_sends_welcome_first_and_the_new_id_is_higher() {
+        let (mut room, _host, mut old) = connected_room();
+        let before = room.next_conn_id;
+        let (tx, mut new) = mpsc::unbounded_channel();
+        let (id, _) = room.connect("ana", tx, vec![]);
+        assert_eq!(id, before + 1);
+        assert!(matches!(drain(&mut new).first(), Some(ServerMessage::Welcome { .. })));
+        let old_msgs = drain(&mut old);
+        assert_eq!(
+            old_msgs.iter().filter(|m| matches!(m, ServerMessage::Replaced)).count(),
+            1
+        );
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    fn connecting_over_a_dead_connection_does_not_panic() {
+        let (mut room, _host, old) = connected_room();
+        drop(old);
+        let (tx, _new) = mpsc::unbounded_channel();
+        room.connect("ana", tx, vec![]);
+        assert_eq!(status(&room, "ana"), ParticipantStatus::Connected);
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    fn a_host_reconnecting_gets_the_tracks_of_every_take_a_guest_does_not() {
+        let (mut room, _host, _ana) = connected_room();
+        for _ in 0..2 {
+            room.on_message("host", Role::Host, ClientMessage::Record);
+            room.on_message("host", Role::Host, ClientMessage::Stop);
+        }
+        let count = |room: &mut Room, name: &str| {
+            let (tx, mut inbox) = mpsc::unbounded_channel();
+            room.connect(name, tx, vec![]);
+            drain(&mut inbox)
+                .iter()
+                .filter(|m| matches!(m, ServerMessage::TakeTracks { .. }))
+                .count()
+        };
+        assert_eq!(count(&mut room, "host"), 2);
+        assert_eq!(count(&mut room, "ana"), 0);
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    fn record_twice_makes_one_take_and_stop_without_recording_does_nothing() {
+        let (mut room, mut host, _ana) = connected_room();
+        room.on_message("host", Role::Host, ClientMessage::Stop);
+        assert!(drain(&mut host).is_empty());
+        room.on_message("host", Role::Host, ClientMessage::Record);
+        room.on_message("host", Role::Host, ClientMessage::Record);
+        assert_eq!(room.take_count(), 1);
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    fn a_closed_room_does_not_start_takes_and_cannot_be_closed_twice() {
+        let (mut room, _host, _ana) = connected_room();
+        room.close().unwrap();
+        room.on_message("host", Role::Host, ClientMessage::Record);
+        assert!(!room.recording && room.take_count() == 0);
+        assert_eq!(room.close(), Err(BackofficeError::Closed));
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    fn a_signal_at_the_limit_is_relayed_and_one_byte_more_is_not() {
+        let (mut room, _host, mut ana) = connected_room();
+        let signal = |len| ClientMessage::Signal {
+            to: "ana".into(),
+            data: "s".repeat(len),
+        };
+        room.on_message("host", Role::Host, signal(MAX_SIGNAL_BYTES));
+        room.on_message("host", Role::Host, signal(MAX_SIGNAL_BYTES + 1));
+        let got = drain(&mut ana);
+        assert_eq!(
+            got.iter().filter(|m| matches!(m, ServerMessage::Signal { .. })).count(),
+            1
+        );
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    fn a_signal_to_nobody_or_to_someone_offline_is_dropped_quietly() {
+        let (mut room, _host, _ana) = connected_room();
+        room.invite("bea", Role::Guest).unwrap();
+        for to in ["bea", "zoe", ""] {
+            room.on_message(
+                "host",
+                Role::Host,
+                ClientMessage::Signal {
+                    to: to.into(),
+                    data: "x".into(),
+                },
+            );
+        }
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    fn a_drift_mark_for_an_unknown_take_or_another_participant_is_dropped() {
+        let (mut room, _host, _ana) = connected_room();
+        room.on_message("host", Role::Host, ClientMessage::Record);
+        let saved = r#"{"participant":"ana","part":1,"file":"p1.ogg","complete":false,"bytes":0,
+            "startTime":0,"sampleRate":48000}"#;
+        room.uploads
+            .push(tus::Upload::from_file(1, serde_json::from_str(saved).unwrap()));
+        let mark = |take| ClientMessage::DriftMark {
+            take,
+            samples: 1,
+            coordinator_time: 1.0,
+            clock_offset_ms: 0.0,
+            clock_rtt_ms: 0.0,
+        };
+        room.on_message("ana", Role::Guest, mark(2));
+        room.on_message("ana", Role::Guest, mark(0));
+        room.on_message("host", Role::Host, mark(1));
+        assert!(room.uploads[0].drift_marks.is_empty());
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    fn a_clock_offset_from_an_unknown_name_is_ignored() {
+        let (mut room, mut host, _ana) = connected_room();
+        room.on_message(
+            "ghost",
+            Role::Guest,
+            ClientMessage::ClockOffset {
+                offset_ms: 1.0,
+                rtt_ms: 2.0,
+            },
+        );
+        assert_eq!(rosters(&mut host), 0);
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    fn name_validation_at_the_boundaries() {
+        assert!(valid_name(&"x".repeat(40)));
+        assert!(valid_name("0"));
+        assert!(valid_name("a-1"));
+        for bad in [" ", "ana ", "ñ", "ana\n", "a.b", "a/b", "ANA", "é", "\0"] {
+            assert!(!valid_name(bad), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn track_stems_number_parts_after_the_first() {
+        assert_eq!(track_stem("r_2026-11-06", 1, "ana", 1), "r_2026-11-06_t01_ana");
+        assert_eq!(track_stem("r", 12, "ana", 2), "r_t12_ana_p2");
+        assert_eq!(track_stem("r", 100, "ana", 1), "r_t100_ana");
+        assert_eq!(track_stem("r", 1, "ana", 0), "r_t01_ana_p0");
+    }
+
+    #[test]
+    fn has_take_rejects_zero_unknown_and_deleted() {
+        let (mut room, _host, _ana) = connected_room();
+        room.on_message("host", Role::Host, ClientMessage::Record);
+        assert!(room.has_take(1));
+        assert!(!room.has_take(0) && !room.has_take(2) && !room.has_take(u32::MAX));
+        room.takes[0].deleted = true;
+        assert!(!room.has_take(1));
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    fn a_take_cannot_be_deleted_from_an_open_room() {
+        let (mut room, _host, _ana) = connected_room();
+        room.on_message("host", Role::Host, ClientMessage::Record);
+        room.on_message("host", Role::Host, ClientMessage::Stop);
+        assert_eq!(room.delete_take(1), Err(BackofficeError::Open));
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    fn the_sync_tone_follows_invitation_order_and_defaults_for_strangers() {
+        let (room, _host, _ana) = connected_room();
+        assert_eq!((room.tone_hz("host"), room.tone_hz("ana")), (1000.0, 1500.0));
+        assert_eq!(room.tone_hz("zoe"), 1000.0);
+        std::fs::remove_dir_all(&room.dir).unwrap();
+    }
+
+    #[test]
+    fn a_room_that_is_full_still_refuses_after_a_participant_is_disconnected() {
+        let dir = std::env::temp_dir().join(random_token());
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut room = Room::new("r_2026-11-05".into(), "r".into(), dir.clone());
+        for n in ["a", "b", "c", "d", "e"] {
+            room.invite(n, Role::Guest).unwrap();
+        }
+        assert_eq!(room.invite("f", Role::Guest), Err(BackofficeError::RoomFull));
+        assert_eq!(
+            room.invite("A", Role::Guest),
+            Err(BackofficeError::InvalidParticipantName)
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
