@@ -8,12 +8,12 @@
     "test": "node --test src/*.test.ts"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
-    "typescript": "^7.0.2",
-    "vite": "^8.4.0"
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
   },
   "dependencies": {
-    "mediabunny": "^1.66.5",
+    "mediabunny": "^1.66.8",
     "tus-js-client": "^4.3.1"
   }
 }
